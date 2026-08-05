@@ -23,6 +23,16 @@ export const HINT_CONTRACT =
   "An empty `hint` is NOT missing data and is NOT an error. It means: infer this box's " +
   "meaning from its label and from the codebase. Never ask the user to fill it in.";
 
+/**
+ * Ids round-trip through the canvas by a pure `shape:` prefix, so a canvas
+ * shape and its schema entry always identify each other with no lookup table
+ * on either side. This is the backbone of two-way sync: an edit to a box that
+ * came from Claude comes back carrying the same id Claude gave it.
+ */
+export const ID_NOTE =
+  "Stable id, reused verbatim on the canvas (the canvas shape id is this value prefixed with " +
+  "\"shape:\"). Keep an existing id when you redraw something, so the user's edits stay attached to it.";
+
 /** Extra context the user can attach to a node. Empty is the normal case. */
 export const hintSchema = z.object({
   paths: z
@@ -37,10 +47,7 @@ export const hintSchema = z.object({
 
 /** A labelled box. */
 export const nodeSchema = z.object({
-  id: z
-    .string()
-    .min(1)
-    .describe("Stable id. Identical to the tldraw shape id — there is no separate mapping table."),
+  id: z.string().min(1).describe(ID_NOTE),
   label: z.string().describe("What the box says, e.g. \"Users\", \"Orders\", \"API Gateway\"."),
   hint: hintSchema.default({ paths: [], note: "" }).describe(HINT_CONTRACT),
   x: z.number().describe("Canvas x coordinate of the box's top-left corner."),
@@ -49,7 +56,7 @@ export const nodeSchema = z.object({
 
 /** A connection between two nodes. */
 export const edgeSchema = z.object({
-  id: z.string().min(1).describe("Stable id. Identical to the tldraw shape id."),
+  id: z.string().min(1).describe(ID_NOTE),
   from: z.string().min(1).describe("Source node id."),
   to: z.string().min(1).describe("Target node id."),
   label: z
@@ -67,7 +74,7 @@ export const edgeSchema = z.object({
 
 /** A sticky note, either attached to a node/edge or floating free. */
 export const noteSchema = z.object({
-  id: z.string().min(1).describe("Stable id. Identical to the tldraw shape id."),
+  id: z.string().min(1).describe(ID_NOTE),
   text: z.string().describe("The note's text."),
   target: z
     .string()

@@ -1,0 +1,144 @@
+import {
+  toRichText,
+  type Editor,
+  type TLArrowBinding,
+  type TLArrowShape,
+  type TLBindingCreate,
+  type TLShapeId,
+  type TLGeoShape,
+  type TLNoteShape,
+  type TLShapePartial,
+} from "tldraw";
+
+import type { CanvasEdge, CanvasNode, CanvasNote, CanvasSchema } from "../../shared/schema.js";
+import { toShapeId } from "./ids.js";
+import { kindMeta, kindOf } from "./meta.js";
+
+/** Boxes have no size in the canonical schema, so the adapter picks one. */
+export const NODE_WIDTH = 200;
+export const NODE_HEIGHT = 100;
+
+/**
+ * Draws a canonical schema onto the canvas: node → labelled rectangle,
+ * edge → arrow (directed) or plain line (undirected) bound to both ends,
+ * note → sticky note.
+ *
+ * The schema is authoritative: shapes the adapter previously drew are replaced,
+ * while anything the user drew with the plain tldraw tools is left alone.
+ */
+export function schemaToCanvas(schema: CanvasSchema, editor: Editor): void {
+  const nodesById = new Map(schema.nodes.map((node) => [node.id, node]));
+
+  editor.run(() => {
+    const previouslyDrawn = editor
+      .getCurrentPageShapes()
+      .filter((shape) => kindOf(shape) !== undefined)
+      .map((shape) => shape.id);
+    if (previouslyDrawn.length > 0) editor.deleteShapes(previouslyDrawn);
+
+    // Nodes first: the arrows below bind to them.
+    editor.createShapes(schema.nodes.map(nodeShape));
+    editor.createShapes(
+      schema.edges
+        .filter((edge) => nodesById.has(edge.from) && nodesById.has(edge.to))
+        .map((edge) => edgeShape(edge, nodesById)),
+    );
+    editor.createShapes(schema.notes.map(noteShape));
+
+    editor.createBindings(
+      schema.edges
+        .filter((edge) => nodesById.has(edge.from) && nodesById.has(edge.to))
+        .flatMap(edgeBindings),
+    );
+  });
+
+  if (schema.nodes.length > 0 || schema.notes.length > 0) {
+    editor.zoomToFit({ animation: { duration: 0 } });
+  }
+}
+
+function nodeShape(node: CanvasNode): TLShapePartial<TLGeoShape> {
+  return {
+    id: toShapeId(node.id),
+    type: "geo",
+    x: node.x,
+    y: node.y,
+    meta: kindMeta("node"),
+    props: {
+      geo: "rectangle",
+      w: NODE_WIDTH,
+      h: NODE_HEIGHT,
+      fill: "none",
+      align: "middle",
+      verticalAlign: "middle",
+      richText: toRichText(node.label),
+    },
+  };
+}
+
+/**
+ * The arrow sits at the origin so its `start`/`end` points can be written in
+ * page coordinates. Those are only a starting position — once the bindings
+ * below exist, tldraw recomputes both terminals from the bound shapes.
+ */
+function edgeShape(
+  edge: CanvasEdge,
+  nodesById: Map<string, CanvasNode>,
+): TLShapePartial<TLArrowShape> {
+  return {
+    id: toShapeId(edge.id),
+    type: "arrow",
+    x: 0,
+    y: 0,
+    meta: kindMeta("edge"),
+    props: {
+      text: edge.label ?? "",
+      arrowheadStart: "none",
+      // Undirected means an ERD-style relationship: a plain line, no arrowhead.
+      arrowheadEnd: edge.directed ? "arrow" : "none",
+      start: centerOf(nodesById.get(edge.from)),
+      end: centerOf(nodesById.get(edge.to)),
+    },
+  };
+}
+
+function edgeBindings(edge: CanvasEdge): TLBindingCreate<TLArrowBinding>[] {
+  const arrowId = toShapeId(edge.id);
+  return [arrowBinding(arrowId, edge.from, "start"), arrowBinding(arrowId, edge.to, "end")];
+}
+
+function arrowBinding(
+  arrowId: TLShapeId,
+  nodeId: string,
+  terminal: "start" | "end",
+): TLBindingCreate<TLArrowBinding> {
+  return {
+    type: "arrow",
+    fromId: arrowId,
+    toId: toShapeId(nodeId),
+    props: {
+      terminal,
+      // Anchor loosely to the middle so tldraw routes the line to the nearest
+      // edge of the box instead of driving it into the centre.
+      normalizedAnchor: { x: 0.5, y: 0.5 },
+      isExact: false,
+      isPrecise: false,
+    },
+  };
+}
+
+function noteShape(note: CanvasNote): TLShapePartial<TLNoteShape> {
+  return {
+    id: toShapeId(note.id),
+    type: "note",
+    x: note.x,
+    y: note.y,
+    meta: kindMeta("note"),
+    props: { richText: toRichText(note.text) },
+  };
+}
+
+function centerOf(node: CanvasNode | undefined) {
+  if (!node) return { x: 0, y: 0 };
+  return { x: node.x + NODE_WIDTH / 2, y: node.y + NODE_HEIGHT / 2 };
+}
