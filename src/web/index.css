@@ -14,3 +14,27 @@ body {
   position: fixed;
   inset: 0;
 }
+
+/* Sits above the canvas, out of the way of tldraw's own toolbars. */
+.link {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 300;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  pointer-events: none;
+  background: #f0f0f0;
+  color: #555;
+}
+
+.link--open {
+  background: #e6f4ea;
+  color: #1e7b34;
+}
+
+.link--closed {
+  background: #fde8e6;
+  color: #b3261e;
+}

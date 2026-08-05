@@ -7,6 +7,7 @@ import {
   HINT_CONTRACT,
   type CanvasSchema,
 } from "../shared/schema.js";
+import type { CanvasHub } from "./canvas-hub.js";
 
 /**
  * The bridge exposes exactly two tools. Their descriptions carry the reading
@@ -14,7 +15,7 @@ import {
  * everything the model needs to know has to live in the tool descriptions and
  * in the returned payload.
  */
-export function createMcpServer(): McpServer {
+export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
   const server = new McpServer({
     name: "canvas",
     version: "0.1.0",
@@ -56,14 +57,22 @@ export function createMcpServer(): McpServer {
         };
       }
 
+      const reached = hub.draw(canvas);
+      const drawn =
+        `${canvas.nodes.length} nodes, ${canvas.edges.length} edges, ` +
+        `${canvas.notes.length} notes`;
+
+      // Deliberately terse: the user can see the diagram, so echoing it back
+      // would only spend tokens on something already on their screen.
       return {
         content: [
           {
             type: "text" as const,
             text:
-              `[stub] Accepted a valid canvas (${canvas.nodes.length} nodes, ` +
-              `${canvas.edges.length} edges, ${canvas.notes.length} notes). ` +
-              "Drawing it is wired up in milestone M3.",
+              reached > 0
+                ? `Sent to the canvas (${drawn}).`
+                : `No canvas is open, so nothing is on screen yet (${drawn}). ` +
+                  `Tell the user to open ${canvasUrl} — it will appear as soon as they do.`,
           },
         ],
       };

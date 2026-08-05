@@ -8,6 +8,7 @@ import express from "express";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 
+import { CanvasHub } from "./canvas-hub.js";
 import { createMcpServer } from "./mcp.js";
 
 export const DEFAULT_PORT = 4571;
@@ -23,16 +24,19 @@ export interface Bridge {
 }
 
 export async function startBridge(port: number = DEFAULT_PORT): Promise<Bridge> {
+  const url = `http://localhost:${port}`;
+  const hub = new CanvasHub();
+
   const app = express();
   app.use(express.json({ limit: "4mb" }));
 
-  mountMcpEndpoint(app);
+  mountMcpEndpoint(app, hub, url);
   mountCanvasApp(app);
 
   const http = createServer(app);
+  hub.attach(http);
   await listen(http, port);
 
-  const url = `http://localhost:${port}`;
   return {
     port,
     url,
@@ -46,7 +50,7 @@ export async function startBridge(port: number = DEFAULT_PORT): Promise<Bridge> 
  * Code's `--transport http` expects: POST to open/drive a session, GET for the
  * server-to-client stream, DELETE to end it.
  */
-function mountMcpEndpoint(app: express.Express): void {
+function mountMcpEndpoint(app: express.Express, hub: CanvasHub, canvasUrl: string): void {
   const transports = new Map<string, StreamableHTTPServerTransport>();
 
   app.post("/mcp", async (req, res) => {
@@ -82,7 +86,7 @@ function mountMcpEndpoint(app: express.Express): void {
       if (transport.sessionId) transports.delete(transport.sessionId);
     };
 
-    await createMcpServer().connect(transport);
+    await createMcpServer(hub, canvasUrl).connect(transport);
     await transport.handleRequest(req, res, req.body);
   });
 

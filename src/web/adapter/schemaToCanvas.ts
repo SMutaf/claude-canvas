@@ -53,7 +53,9 @@ export function schemaToCanvas(schema: CanvasSchema, editor: Editor): void {
   });
 
   if (schema.nodes.length > 0 || schema.notes.length > 0) {
-    editor.zoomToFit({ animation: { duration: 0 } });
+    // A note grows taller once its text has been measured, which happens after
+    // this frame. Fitting immediately would crop the note out of view.
+    requestAnimationFrame(() => editor.zoomToFit({ animation: { duration: 0 } }));
   }
 }
 
