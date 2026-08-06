@@ -8,6 +8,8 @@ import {
   type CanvasSchema,
 } from "../shared/schema.js";
 import type { CanvasHub } from "./canvas-hub.js";
+import { SERVER_NAME } from "./mcp-config.js";
+import { VERSION } from "./product.js";
 
 /**
  * The bridge exposes exactly two tools. Their descriptions carry the reading
@@ -17,8 +19,8 @@ import type { CanvasHub } from "./canvas-hub.js";
  */
 export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
   const server = new McpServer({
-    name: "canvas",
-    version: "0.1.0",
+    name: SERVER_NAME,
+    version: VERSION,
   });
 
   server.registerTool(
@@ -27,8 +29,12 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
       title: "Read the user's canvas",
       description: [
         "Returns the diagram the user last sent from their visual canvas, as the canonical schema.",
-        "Call this when the user refers to their canvas, their diagram, or something they just sent.",
+        "Call this when the user refers to their canvas, their diagram, a box they drew,",
+        "or something they just sent. Do not call it speculatively at the start of a task,",
+        "and do not poll it — it returns whatever the user last pressed Send on, nothing newer.",
         HINT_CONTRACT,
+        "Node ids are stable: reuse them if you later redraw the diagram, so the user's",
+        "own edits and notes stay attached to the right boxes.",
       ].join(" "),
     },
     async () => {
@@ -57,11 +63,14 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
       title: "Draw a diagram on the user's canvas",
       description: [
         "Pushes a diagram to the user's visual canvas so they can see and edit it.",
-        "Call this when the user wants to see or draw a diagram on the canvas,",
+        "Call this when the user asks to see or draw something on the canvas,",
         "OR when they approve an architecture you proposed.",
-        "Never call it on your own initiative.",
+        "Never call it on your own initiative — not to illustrate an explanation they",
+        "did not ask to see, and not to show work in progress. Propose first, draw once they agree.",
         "Use `directed: true` for flow arrows and `directed: false` for ERD-style relationships,",
         "putting cardinality such as \"bire-çok\" or \"1:N\" in the edge's `label`.",
+        "When redrawing a diagram that already exists, reuse the ids it came back with,",
+        "so the user's edits and notes stay attached instead of being replaced by new boxes.",
       ].join(" "),
       inputSchema: canvasSchemaShape,
     },

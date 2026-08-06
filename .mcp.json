@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "canvas": {
+      "type": "http",
+      "url": "http://localhost:4571/mcp"
+    }
+  }
+}

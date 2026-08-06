@@ -10,11 +10,12 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 
 import { CanvasHub } from "./canvas-hub.js";
 import { createMcpServer } from "./mcp.js";
-
-export const DEFAULT_PORT = 4571;
+import { DEFAULT_PORT, PRODUCT, VERSION } from "./product.js";
 
 /** Built canvas app, relative to this file at runtime (dist/bridge/index.js). */
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist-web");
+
+export { DEFAULT_PORT } from "./product.js";
 
 export interface Bridge {
   port: number;
@@ -31,11 +32,22 @@ export async function startBridge(port: number = DEFAULT_PORT): Promise<Bridge> 
   app.use(express.json({ limit: "4mb" }));
 
   mountMcpEndpoint(app, hub, url);
+
+  // Lets a second `npx claude-canvas` tell "my bridge is already up" apart from
+  // "something else has that port", and gives the user something to curl.
+  app.get("/health", (_req, res) => {
+    res.json({ product: PRODUCT, version: VERSION, canvases: hub.canvasCount });
+  });
+
   mountCanvasApp(app);
 
   const http = createServer(app);
-  hub.attach(http);
+
+  // Bind the port before attaching the websocket server: `ws` re-emits the HTTP
+  // server's errors on itself, and an EADDRINUSE landing there crashes the
+  // process with a raw stack trace instead of reaching the caller.
   await listen(http, port);
+  hub.attach(http);
 
   return {
     port,

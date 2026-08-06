@@ -15,13 +15,22 @@
   "engines": {
     "node": ">=20"
   },
+  "keywords": [
+    "claude",
+    "claude-code",
+    "mcp",
+    "tldraw",
+    "diagram",
+    "canvas"
+  ],
   "scripts": {
     "build": "npm run build:bridge && npm run build:web",
     "build:bridge": "tsc -p tsconfig.bridge.json",
     "build:web": "vite build",
     "start": "node dist/bridge/cli.js",
     "dev": "tsx watch src/bridge/cli.ts",
-    "typecheck": "tsc -p tsconfig.bridge.json --noEmit && tsc -p tsconfig.web.json --noEmit"
+    "typecheck": "tsc -p tsconfig.bridge.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "prepare": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",

@@ -37,6 +37,10 @@ export class CanvasHub {
   attach(server: Server): void {
     const wss = new WebSocketServer({ server, path: WS_PATH });
 
+    // A websocket-level failure should cost us the canvas link, not the whole
+    // bridge — Claude can still talk to it over MCP.
+    wss.on("error", (error) => console.error(`canvas link error: ${error.message}`));
+
     wss.on("connection", (socket) => {
       this.clients.add(socket);
       this.log("canvas connected");
