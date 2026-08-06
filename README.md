@@ -92,9 +92,15 @@ npm test             # schema, config writing, and the bridge end to end
 npm run typecheck
 ```
 
-`npm test` drives a real bridge on a random port with a real MCP client and a real
-websocket, so the two-way flow is checked rather than assumed. No test framework —
-just `node --test`.
+`npm test` checks the real thing rather than a mock of it: a bridge on a random
+port driven by a real MCP client and a real websocket, and the adapters driven by a
+real tldraw editor running headlessly on jsdom — where the property under test is
+that a schema comes back from the canvas unchanged. No test framework, just
+`node --test`.
+
+The adapter tests run with `--test-force-exit` because a tldraw editor keeps
+handles alive that `dispose()` does not release. The rest of the suite runs without
+it, so a genuine shutdown hang still shows up as a hang.
 
 `http://localhost:4571/?demo` draws a built-in example, useful for checking the
 canvas without Claude in the loop. `GET /health` reports the version and how many

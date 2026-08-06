@@ -1,11 +1,13 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["ES2022"],
+    // The adapter tests drive a real tldraw editor on jsdom, so this project
+    // needs both the Node and DOM type surfaces.
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["src/bridge/**/*.ts", "src/shared/**/*.ts"]
+  "include": ["src/bridge/**/*.ts", "src/shared/**/*.ts", "src/web/**/*.ts"]
 }
