@@ -6,6 +6,7 @@ import { canvasToSchema } from "./adapter/canvasToSchema.js";
 import { schemaToCanvas } from "./adapter/schemaToCanvas.js";
 import { connectToBridge, type BridgeLink, type LinkStatus } from "./bridge-link.js";
 import { CUSTOMER_DB_EXAMPLE } from "./example.js";
+import { HintPanel } from "./HintPanel.js";
 
 const STATUS_LABEL: Record<LinkStatus, string> = {
   connecting: "Connecting to Claude…",
@@ -64,6 +65,8 @@ export function App() {
   return (
     <div className="canvas">
       <Tldraw onMount={(mounted) => setEditor(mounted)} />
+
+      {editor && <HintPanel editor={editor} />}
 
       <div className="send">
         <button type="button" onClick={handleSend} disabled={status !== "open"}>
