@@ -31,7 +31,24 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         HINT_CONTRACT,
       ].join(" "),
     },
-    async () => canvasPayload(emptyCanvas(), "Nothing has been sent from the canvas yet."),
+    async () => {
+      const staged = hub.stagedCanvas();
+      if (!staged) {
+        return canvasPayload(
+          emptyCanvas(),
+          "The user has not sent anything from the canvas yet — this is empty because " +
+            "they have not pressed Send, not because the canvas failed to load.",
+        );
+      }
+
+      const { schema, at } = staged;
+      return canvasPayload(
+        schema,
+        `The user sent this from their canvas at ${at.toLocaleTimeString()} ` +
+          `(${schema.nodes.length} nodes, ${schema.edges.length} edges, ` +
+          `${schema.notes.length} notes).`,
+      );
+    },
   );
 
   server.registerTool(

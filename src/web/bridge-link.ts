@@ -8,16 +8,22 @@ interface Handlers {
   onStatus(status: LinkStatus): void;
 }
 
+export interface BridgeLink {
+  /** Sends the canvas to the bridge to be staged. False if the link is down. */
+  send(schema: CanvasSchema): boolean;
+  close(): void;
+}
+
 const RECONNECT_DELAY_MS = 1000;
 
 /**
- * Keeps a websocket open to the bridge that served this page. Returns a
- * teardown function.
+ * Keeps a websocket open to the bridge that served this page.
  *
- * Reconnecting is about surviving a bridge restart — it does not push anything
- * on its own. The bridge sends a diagram only when Claude calls `render_canvas`.
+ * Reconnecting is about surviving a bridge restart — nothing is pushed on its
+ * own in either direction. The bridge sends a diagram only when Claude calls
+ * `render_canvas`, and this sends one only when the user presses Send.
  */
-export function connectToBridge({ onDraw, onStatus }: Handlers): () => void {
+export function connectToBridge({ onDraw, onStatus }: Handlers): BridgeLink {
   const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${WS_PATH}`;
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -43,10 +49,17 @@ export function connectToBridge({ onDraw, onStatus }: Handlers): () => void {
 
   open();
 
-  return () => {
-    closed = true;
-    if (retry !== undefined) clearTimeout(retry);
-    socket?.close();
+  return {
+    send(schema) {
+      if (socket?.readyState !== WebSocket.OPEN) return false;
+      socket.send(JSON.stringify({ type: "schema", schema }));
+      return true;
+    },
+    close() {
+      closed = true;
+      if (retry !== undefined) clearTimeout(retry);
+      socket?.close();
+    },
   };
 }
 

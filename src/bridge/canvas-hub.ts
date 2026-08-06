@@ -27,6 +27,13 @@ export class CanvasHub {
    */
   private lastDrawn: CanvasSchema | undefined;
 
+  /**
+   * What the user last pressed Send on. Staged here and nowhere else: it is not
+   * pushed into Claude's context, and Claude sees it only when the user's next
+   * message makes it call `get_canvas`.
+   */
+  private staged: { schema: CanvasSchema; at: Date } | undefined;
+
   attach(server: Server): void {
     const wss = new WebSocketServer({ server, path: WS_PATH });
 
@@ -92,10 +99,21 @@ export class CanvasHub {
     if (!parsed.success) return;
 
     switch (parsed.data.type) {
-      case "schema":
-        // Staging what the user sent, and handing it to `get_canvas`, is M4.
+      case "schema": {
+        const { schema } = parsed.data;
+        this.staged = { schema, at: new Date() };
+        console.log(
+          `canvas staged by the user (${schema.nodes.length} nodes, ` +
+            `${schema.edges.length} edges, ${schema.notes.length} notes)`,
+        );
         break;
+      }
     }
+  }
+
+  /** What `get_canvas` should return, or undefined if the user hasn't sent anything. */
+  stagedCanvas(): { schema: CanvasSchema; at: Date } | undefined {
+    return this.staged;
   }
 }
 

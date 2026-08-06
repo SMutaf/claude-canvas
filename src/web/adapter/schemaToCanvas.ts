@@ -12,7 +12,7 @@ import {
 
 import type { CanvasEdge, CanvasNode, CanvasNote, CanvasSchema } from "../../shared/schema.js";
 import { toShapeId } from "./ids.js";
-import { kindMeta, kindOf } from "./meta.js";
+import { edgeMeta, kindOf, nodeMeta, noteMeta } from "./meta.js";
 
 /** Boxes have no size in the canonical schema, so the adapter picks one. */
 export const NODE_WIDTH = 200;
@@ -65,7 +65,7 @@ function nodeShape(node: CanvasNode): TLShapePartial<TLGeoShape> {
     type: "geo",
     x: node.x,
     y: node.y,
-    meta: kindMeta("node"),
+    meta: nodeMeta(node.hint),
     props: {
       geo: "rectangle",
       w: NODE_WIDTH,
@@ -92,7 +92,7 @@ function edgeShape(
     type: "arrow",
     x: 0,
     y: 0,
-    meta: kindMeta("edge"),
+    meta: edgeMeta(),
     props: {
       text: edge.label ?? "",
       arrowheadStart: "none",
@@ -135,7 +135,7 @@ function noteShape(note: CanvasNote): TLShapePartial<TLNoteShape> {
     type: "note",
     x: note.x,
     y: note.y,
-    meta: kindMeta("note"),
+    meta: noteMeta(note.target),
     props: { richText: toRichText(note.text) },
   };
 }
