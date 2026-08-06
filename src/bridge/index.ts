@@ -24,12 +24,29 @@ export interface Bridge {
   close(): Promise<void>;
 }
 
-export async function startBridge(port: number = DEFAULT_PORT): Promise<Bridge> {
-  const url = `http://localhost:${port}`;
+/**
+ * @param requestedPort Port to bind. Pass 0 to let the OS pick a free one and
+ * read the result from the returned bridge — that is how tests avoid clashing
+ * with a bridge the user is running.
+ */
+export async function startBridge(requestedPort: number = DEFAULT_PORT): Promise<Bridge> {
   const hub = new CanvasHub();
-
   const app = express();
   app.use(express.json({ limit: "4mb" }));
+
+  const http = createServer(app);
+
+  // Bind the port before attaching the websocket server: `ws` re-emits the HTTP
+  // server's errors on itself, and an EADDRINUSE landing there crashes the
+  // process with a raw stack trace instead of reaching the caller.
+  await listen(http, requestedPort);
+  hub.attach(http);
+
+  // Routes are mounted after binding so they can use the real port, which only
+  // exists now when the caller asked for 0. Nothing can reach them in between:
+  // no request is processed until this function yields again.
+  const port = boundPort(http, requestedPort);
+  const url = `http://localhost:${port}`;
 
   mountMcpEndpoint(app, hub, url);
 
@@ -41,20 +58,17 @@ export async function startBridge(port: number = DEFAULT_PORT): Promise<Bridge> 
 
   mountCanvasApp(app);
 
-  const http = createServer(app);
-
-  // Bind the port before attaching the websocket server: `ws` re-emits the HTTP
-  // server's errors on itself, and an EADDRINUSE landing there crashes the
-  // process with a raw stack trace instead of reaching the caller.
-  await listen(http, port);
-  hub.attach(http);
-
   return {
     port,
     url,
     mcpUrl: `${url}/mcp`,
-    close: () => closeServer(http),
+    close: () => shutDown(http, hub),
   };
+}
+
+function boundPort(server: Server, fallback: number): number {
+  const address = server.address();
+  return typeof address === "object" && address !== null ? address.port : fallback;
 }
 
 /**
@@ -145,8 +159,15 @@ function listen(server: Server, port: number): Promise<void> {
   });
 }
 
-function closeServer(server: Server): Promise<void> {
+/**
+ * Shuts down without waiting on the browser. `server.close()` only completes
+ * once every connection has ended, and both a canvas websocket and an MCP event
+ * stream stay open indefinitely by design — so drop them first.
+ */
+function shutDown(server: Server, hub: CanvasHub): Promise<void> {
+  hub.close();
   return new Promise((res, rej) => {
     server.close((err) => (err ? rej(err) : res()));
+    server.closeAllConnections();
   });
 }

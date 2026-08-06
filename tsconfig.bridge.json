@@ -9,5 +9,6 @@
     "outDir": "dist",
     "sourceMap": true
   },
-  "include": ["src/bridge/**/*.ts", "src/shared/**/*.ts"]
+  "include": ["src/bridge/**/*.ts", "src/shared/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
 }

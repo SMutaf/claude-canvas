@@ -29,7 +29,8 @@
     "build:web": "vite build",
     "start": "node dist/bridge/cli.js",
     "dev": "tsx watch src/bridge/cli.ts",
-    "typecheck": "tsc -p tsconfig.bridge.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "node --import tsx --test src/shared/schema.test.ts src/bridge/mcp-config.test.ts src/bridge/bridge.test.ts",
+    "typecheck": "tsc -p tsconfig.test.json && tsc -p tsconfig.web.json --noEmit",
     "prepare": "npm run build"
   },
   "dependencies": {

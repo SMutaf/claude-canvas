@@ -34,8 +34,12 @@ export class CanvasHub {
    */
   private staged: { schema: CanvasSchema; at: Date } | undefined;
 
+  private wss: WebSocketServer | undefined;
+  private heartbeat: NodeJS.Timeout | undefined;
+
   attach(server: Server): void {
     const wss = new WebSocketServer({ server, path: WS_PATH });
+    this.wss = wss;
 
     // A websocket-level failure should cost us the canvas link, not the whole
     // bridge — Claude can still talk to it over MCP.
@@ -61,7 +65,21 @@ export class CanvasHub {
     // A browser tab can vanish without the socket ever closing cleanly — the
     // machine sleeps, the tab is frozen, the network drops. Without this the hub
     // would keep counting canvases that are no longer there.
-    setInterval(() => this.pingAll(), HEARTBEAT_MS).unref();
+    this.heartbeat = setInterval(() => this.pingAll(), HEARTBEAT_MS);
+    this.heartbeat.unref();
+  }
+
+  /**
+   * Drops every canvas link. Without this the HTTP server cannot finish closing —
+   * a websocket is a connection that never ends on its own, so shutting down
+   * would wait for the browser instead of the other way round.
+   */
+  close(): void {
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    for (const socket of this.clients) socket.terminate();
+    this.clients.clear();
+    this.awaitingPong.clear();
+    this.wss?.close();
   }
 
   private pingAll(): void {
