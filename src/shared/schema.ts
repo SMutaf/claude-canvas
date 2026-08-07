@@ -45,10 +45,34 @@ export const hintSchema = z.object({
     .describe("Free-text clarification from the user. Empty means: nothing to add."),
 });
 
+/**
+ * The canvas palette. Optional everywhere: leaving colour out means "the default",
+ * not "no colour", so a diagram that does not care about colour stays untouched by
+ * it — and a payload from before this field existed is still valid.
+ */
+export const colourSchema = z.enum([
+  "black",
+  "grey",
+  "white",
+  "blue",
+  "light-blue",
+  "violet",
+  "light-violet",
+  "green",
+  "light-green",
+  "yellow",
+  "orange",
+  "red",
+  "light-red",
+]);
+
 /** A labelled box. */
 export const nodeSchema = z.object({
   id: z.string().min(1).describe(ID_NOTE),
   label: z.string().describe("What the box says, e.g. \"Users\", \"Orders\", \"API Gateway\"."),
+  color: colourSchema
+    .optional()
+    .describe("Colour of the box and its label. Omit for the default (black)."),
   hint: hintSchema.default({ paths: [], note: "" }).describe(HINT_CONTRACT),
   x: z.number().describe("Canvas x coordinate of the box's top-left corner."),
   y: z.number().describe("Canvas y coordinate of the box's top-left corner."),
@@ -100,6 +124,7 @@ export const canvasSchemaShape = {
 
 export const canvasSchema = z.object(canvasSchemaShape);
 
+export type Colour = z.infer<typeof colourSchema>;
 export type Hint = z.infer<typeof hintSchema>;
 export type CanvasNode = z.infer<typeof nodeSchema>;
 export type CanvasEdge = z.infer<typeof edgeSchema>;
@@ -109,6 +134,54 @@ export type CanvasSchema = z.infer<typeof canvasSchema>;
 /** What the canvas looks like before anything has been drawn on it. */
 export function emptyCanvas(): CanvasSchema {
   return { version: CANVAS_VERSION, nodes: [], edges: [], notes: [] };
+}
+
+/**
+ * A number that identifies *this* canvas content, used to tell whether a render
+ * was built on what is currently on screen.
+ *
+ * Derived from the content rather than counted, for two reasons. A counter fed by
+ * the canvas's change events arrives on a scheduled flush, so a reading could
+ * report new content with an old count — and a render built on that reading would
+ * be accepted while quietly overwriting whatever the user had just done. And a
+ * counter of *all* canvas activity moves when someone merely selects a box, which
+ * would reject renders for no reason.
+ *
+ * Equality is the only thing asked of it: two canvases with the same diagram give
+ * the same number, and any difference that matters gives a different one. Order is
+ * not a difference, so entities are sorted first.
+ */
+export function canvasRevision(canvas: CanvasSchema): number {
+  const parts: string[] = [`v${canvas.version}`];
+
+  for (const node of [...canvas.nodes].sort(byId)) {
+    parts.push(
+      `n|${node.id}|${node.label}|${node.color ?? ""}|${node.x}|${node.y}` +
+        `|${node.hint.note}|${node.hint.paths.join(",")}`,
+    );
+  }
+  for (const edge of [...canvas.edges].sort(byId)) {
+    parts.push(`e|${edge.id}|${edge.from}|${edge.to}|${edge.label ?? ""}|${edge.directed}`);
+  }
+  for (const note of [...canvas.notes].sort(byId)) {
+    parts.push(`t|${note.id}|${note.text}|${note.target ?? ""}|${note.x}|${note.y}`);
+  }
+
+  return fnv1a(parts.join("\n"));
+}
+
+function byId(a: { id: string }, b: { id: string }): number {
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** FNV-1a, 32-bit. Small, dependency-free, and plenty for spotting a difference. */
+function fnv1a(text: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
 }
 
 /**

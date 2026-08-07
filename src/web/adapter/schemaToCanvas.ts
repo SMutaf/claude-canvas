@@ -18,6 +18,9 @@ import { edgeMeta, kindOf, nodeMeta, noteMeta } from "./meta.js";
 export const NODE_WIDTH = 200;
 export const NODE_HEIGHT = 100;
 
+/** What a box looks like when the schema says nothing about colour. */
+export const DEFAULT_COLOUR = "black";
+
 /**
  * Draws a canonical schema onto the canvas: node → labelled rectangle,
  * edge → arrow (directed) or plain line (undirected) bound to both ends,
@@ -74,6 +77,10 @@ function nodeShape(node: CanvasNode): TLShapePartial<TLGeoShape> {
       align: "middle",
       verticalAlign: "middle",
       richText: toRichText(node.label),
+      // Set explicitly rather than left out, so removing a colour from the schema
+      // actually returns the box to black instead of keeping the old one.
+      color: node.color ?? DEFAULT_COLOUR,
+      labelColor: node.color ?? DEFAULT_COLOUR,
     },
   };
 }

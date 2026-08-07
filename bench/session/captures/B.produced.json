@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "customers",
+      "label": "tbl_customer",
+      "hint": {
+        "paths": [],
+        "note": ""
+      },
+      "x": 80,
+      "y": 80
+    },
+    {
+      "id": "addresses",
+      "label": "tbl_address",
+      "hint": {
+        "paths": [],
+        "note": ""
+      },
+      "x": 80,
+      "y": 400
+    },
+    {
+      "id": "orders",
+      "label": "tbl_order",
+      "hint": {
+        "paths": [],
+        "note": ""
+      },
+      "x": 540,
+      "y": 400
+    },
+    {
+      "id": "order_items",
+      "label": "tbl_order_item",
+      "hint": {
+        "paths": [],
+        "note": ""
+      },
+      "x": 540,
+      "y": 720
+    },
+    {
+      "id": "products",
+      "label": "tbl_product",
+      "hint": {
+        "paths": [],
+        "note": ""
+      },
+      "x": 1000,
+      "y": 720
+    },
+    {
+      "id": "categories",
+      "label": "tbl_category",
+      "hint": {
+        "paths": [],
+        "note": ""
+      },
+      "x": 1000,
+      "y": 400
+    },
+    {
+      "id": "reviews",
+      "label": "tbl_review",
+      "hint": {
+        "paths": [],
+        "note": ""
+      },
+      "x": 1460,
+      "y": 400
+    },
+    {
+      "id": "payments",
+      "label": "tbl_payment",
+      "hint": {
+        "paths": [],
+        "note": ""
+      },
+      "x": 80,
+      "y": 720
+    }
+  ],
+  "edges": [
+    {
+      "id": "customers_addresses",
+      "from": "customers",
+      "to": "addresses",
+      "label": "1:N",
+      "directed": false
+    },
+    {
+      "id": "customers_orders",
+      "from": "customers",
+      "to": "orders",
+      "label": "1:N",
+      "directed": false
+    },
+    {
+      "id": "addresses_orders",
+      "from": "addresses",
+      "to": "orders",
+      "label": "1:N",
+      "directed": false
+    },
+    {
+      "id": "orders_order_items",
+      "from": "orders",
+      "to": "order_items",
+      "label": "1:N",
+      "directed": false
+    },
+    {
+      "id": "products_order_items",
+      "from": "products",
+      "to": "order_items",
+      "label": "1:N",
+      "directed": false
+    },
+    {
+      "id": "categories_products",
+      "from": "categories",
+      "to": "products",
+      "label": "1:N",
+      "directed": false
+    },
+    {
+      "id": "categories_categories",
+      "from": "categories",
+      "to": "categories",
+      "label": "1:N",
+      "directed": false
+    },
+    {
+      "id": "products_reviews",
+      "from": "products",
+      "to": "reviews",
+      "label": "1:N",
+      "directed": false
+    },
+    {
+      "id": "customers_reviews",
+      "from": "customers",
+      "to": "reviews",
+      "label": "1:N",
+      "directed": false
+    },
+    {
+      "id": "orders_payments",
+      "from": "orders",
+      "to": "payments",
+      "label": "1:1",
+      "directed": false
+    }
+  ],
+  "notes": []
+}

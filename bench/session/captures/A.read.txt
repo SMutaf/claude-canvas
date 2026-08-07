@@ -1,0 +1,163 @@
+This is the canvas as it is right now (8 nodes, 10 edges, 0 notes). An empty `hint` is NOT missing data and is NOT an error. It means: infer this box's meaning from its label and from the codebase. Never ask the user to fill it in.
+
+{
+  "baseVersion": 1,
+  "canvas": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "customers",
+        "label": "customers",
+        "hint": {
+          "paths": [],
+          "note": ""
+        },
+        "x": 80,
+        "y": 80
+      },
+      {
+        "id": "addresses",
+        "label": "addresses",
+        "hint": {
+          "paths": [],
+          "note": ""
+        },
+        "x": 80,
+        "y": 400
+      },
+      {
+        "id": "orders",
+        "label": "orders",
+        "hint": {
+          "paths": [],
+          "note": ""
+        },
+        "x": 540,
+        "y": 400
+      },
+      {
+        "id": "order_items",
+        "label": "order_items",
+        "hint": {
+          "paths": [],
+          "note": ""
+        },
+        "x": 540,
+        "y": 720
+      },
+      {
+        "id": "products",
+        "label": "products",
+        "hint": {
+          "paths": [],
+          "note": ""
+        },
+        "x": 1000,
+        "y": 720
+      },
+      {
+        "id": "categories",
+        "label": "categories",
+        "hint": {
+          "paths": [],
+          "note": ""
+        },
+        "x": 1000,
+        "y": 400
+      },
+      {
+        "id": "reviews",
+        "label": "reviews",
+        "hint": {
+          "paths": [],
+          "note": ""
+        },
+        "x": 1460,
+        "y": 400
+      },
+      {
+        "id": "payments",
+        "label": "payments",
+        "hint": {
+          "paths": [],
+          "note": ""
+        },
+        "x": 80,
+        "y": 720
+      }
+    ],
+    "edges": [
+      {
+        "id": "customers_addresses",
+        "from": "customers",
+        "to": "addresses",
+        "label": "bire-çok",
+        "directed": false
+      },
+      {
+        "id": "customers_orders",
+        "from": "customers",
+        "to": "orders",
+        "label": "bire-çok",
+        "directed": false
+      },
+      {
+        "id": "addresses_orders",
+        "from": "addresses",
+        "to": "orders",
+        "label": "bire-çok",
+        "directed": false
+      },
+      {
+        "id": "orders_order_items",
+        "from": "orders",
+        "to": "order_items",
+        "label": "bire-çok",
+        "directed": false
+      },
+      {
+        "id": "products_order_items",
+        "from": "products",
+        "to": "order_items",
+        "label": "bire-çok",
+        "directed": false
+      },
+      {
+        "id": "categories_products",
+        "from": "categories",
+        "to": "products",
+        "label": "bire-çok",
+        "directed": false
+      },
+      {
+        "id": "categories_categories",
+        "from": "categories",
+        "to": "categories",
+        "label": "bire-çok",
+        "directed": false
+      },
+      {
+        "id": "products_reviews",
+        "from": "products",
+        "to": "reviews",
+        "label": "bire-çok",
+        "directed": false
+      },
+      {
+        "id": "customers_reviews",
+        "from": "customers",
+        "to": "reviews",
+        "label": "bire-çok",
+        "directed": false
+      },
+      {
+        "id": "orders_payments",
+        "from": "orders",
+        "to": "payments",
+        "label": "bire-bir",
+        "directed": false
+      }
+    ],
+    "notes": []
+  }
+}

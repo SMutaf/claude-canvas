@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Tldraw, type Editor } from "tldraw";
 import "tldraw/tldraw.css";
 
+import type { CanvasState } from "../shared/messages.js";
+import { canvasRevision } from "../shared/schema.js";
 import { canvasToSchema } from "./adapter/canvasToSchema.js";
 import { schemaToCanvas } from "./adapter/schemaToCanvas.js";
 import { connectToBridge, type BridgeLink, type LinkStatus } from "./bridge-link.js";
@@ -17,8 +19,10 @@ const STATUS_LABEL: Record<LinkStatus, string> = {
 const SENT_NOTICE_MS = 2500;
 
 /**
- * M4: Claude draws through `render_canvas`, and the user sends the canvas back
- * with the Send button. Hints and note annotations get their own panel in M5.
+ * The canvas is the authority on what the diagram is. This component answers the
+ * bridge's reads from the live editor, and stamps each answer with a revision so
+ * a render built on an older reading can be rejected instead of overwriting what
+ * the user has since changed.
  */
 export function App() {
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -31,6 +35,7 @@ export function App() {
     if (!editor) return;
     const connection = connectToBridge({
       onDraw: (schema) => schemaToCanvas(schema, editor),
+      onRead: () => readCanvas(editor),
       onStatus: setStatus,
     });
     link.current = connection;
@@ -56,10 +61,10 @@ export function App() {
 
   function handleSend() {
     if (!editor) return;
-    const reading = canvasToSchema(editor);
-    if (!link.current?.send(reading.schema)) return;
+    const state = readCanvas(editor);
+    if (!link.current?.send(state)) return;
     setSent(true);
-    setUnsent(reading.unsent);
+    setUnsent(state.unsent);
   }
 
   return (
@@ -72,8 +77,8 @@ export function App() {
         <button type="button" onClick={handleSend} disabled={status !== "open"}>
           Send to Claude
         </button>
-        {/* Pressing Send stages the canvas on the bridge. Claude reads it when
-            the user's next message asks about it, not before. */}
+        {/* Send is the user saying "look at this now". Claude can also read the
+            canvas when a question needs it — either way, only on a request. */}
         <span className="send__hint">
           {sent ? "Sent — ask Claude about it" : "Claude reads it when you ask"}
         </span>
@@ -85,4 +90,13 @@ export function App() {
       <div className={`link link--${status}`}>{STATUS_LABEL[status]}</div>
     </div>
   );
+}
+
+/**
+ * The canvas as it is now, stamped with a revision derived from that same
+ * content, so the pair can never disagree with itself.
+ */
+function readCanvas(editor: Editor): CanvasState {
+  const { schema, unsent } = canvasToSchema(editor);
+  return { schema, revision: canvasRevision(schema), unsent };
 }

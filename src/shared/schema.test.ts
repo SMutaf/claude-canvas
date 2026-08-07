@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   canvasIntegrityIssues,
+  canvasRevision,
   canvasSchema,
   CANVAS_VERSION,
   emptyCanvas,
@@ -68,6 +69,76 @@ describe("canonical schema", () => {
       "x",
       "y",
     ]);
+  });
+});
+
+describe("canvasRevision", () => {
+  const base: CanvasSchema = {
+    version: CANVAS_VERSION,
+    nodes: [
+      { id: "a", label: "A", hint: { paths: [], note: "" }, x: 0, y: 0 },
+      { id: "b", label: "B", hint: { paths: [], note: "" }, x: 10, y: 10 },
+    ],
+    edges: [{ id: "e", from: "a", to: "b", label: "bire-çok", directed: false }],
+    notes: [{ id: "n", text: "hmm", target: "a", x: 5, y: 5 }],
+  };
+
+  it("is the same for the same diagram", () => {
+    assert.equal(canvasRevision(base), canvasRevision(structuredClone(base)));
+  });
+
+  it("does not treat a reordering as a change", () => {
+    const reordered: CanvasSchema = {
+      ...base,
+      nodes: [...base.nodes].reverse(),
+    };
+
+    assert.equal(canvasRevision(reordered), canvasRevision(base));
+  });
+
+  it("changes when anything the user would notice changes", () => {
+    const cases: Record<string, CanvasSchema> = {
+      "a moved box": { ...base, nodes: base.nodes.map((n) => ({ ...n, x: n.x + 1 })) },
+      "a renamed box": {
+        ...base,
+        nodes: base.nodes.map((n) => (n.id === "a" ? { ...n, label: "A2" } : n)),
+      },
+      "a recoloured box": {
+        ...base,
+        nodes: base.nodes.map((n) => (n.id === "a" ? { ...n, color: "blue" as const } : n)),
+      },
+      "an edited hint": {
+        ...base,
+        nodes: base.nodes.map((n) =>
+          n.id === "a" ? { ...n, hint: { paths: ["src/a"], note: "" } } : n,
+        ),
+      },
+      "a relabelled edge": {
+        ...base,
+        edges: base.edges.map((e) => ({ ...e, label: "1:N" })),
+      },
+      "an edge turned into an arrow": {
+        ...base,
+        edges: base.edges.map((e) => ({ ...e, directed: true })),
+      },
+      "a deleted note": { ...base, notes: [] },
+      "a retargeted note": {
+        ...base,
+        notes: base.notes.map((n) => ({ ...n, target: "b" })),
+      },
+    };
+
+    for (const [what, changed] of Object.entries(cases)) {
+      assert.notEqual(canvasRevision(changed), canvasRevision(base), what);
+    }
+  });
+
+  it("is a plain non-negative integer, so it survives JSON and the tool schema", () => {
+    const revision = canvasRevision(base);
+
+    assert.ok(Number.isInteger(revision));
+    assert.ok(revision >= 0);
+    assert.equal(JSON.parse(JSON.stringify({ revision })).revision, revision);
   });
 });
 

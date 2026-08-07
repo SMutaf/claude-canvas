@@ -1,0 +1,624 @@
+{
+  "meta": {
+    "startedAt": "2026-08-07T04:01:59.776Z",
+    "path": "claude-code-session",
+    "model": "claude-opus-5 (via Claude Code)",
+    "caveat": "Measured inside a Claude Code session, so anything token-related also carries that session's own overhead — its system prompt, its other tools, its history. These numbers are an upper bound on what the bridge costs, not the bridge's cost in isolation. The API path (npm run bench) isolates it, and needs billing this path does not.",
+    "fixture": {
+      "ddl": "bench/fixtures/shop.sql",
+      "answerKey": "bench/fixtures/shop.expected.json",
+      "nodes": 8,
+      "edges": 10
+    }
+  },
+  "accuracy": {
+    "sent": {
+      "nodes": {
+        "expected": 8,
+        "produced": 8,
+        "matched": 8,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "missing": [],
+        "extra": []
+      },
+      "edges": {
+        "expected": 10,
+        "produced": 10,
+        "matched": 10,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "problems": []
+      }
+    },
+    "fromCanvas": {
+      "nodes": {
+        "expected": 8,
+        "produced": 8,
+        "matched": 8,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "missing": [],
+        "extra": []
+      },
+      "edges": {
+        "expected": 10,
+        "produced": 10,
+        "matched": 10,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "problems": []
+      }
+    },
+    "roundTripLoss": []
+  },
+  "scenarios": [
+    {
+      "id": "A",
+      "title": "One table renamed",
+      "changeSize": "small",
+      "resultSize": "same",
+      "request": "Rename the `reviews` table to `product_reviews`. Change nothing else: same tables, same relationships, same positions, same ids.",
+      "readPayload": "This is the canvas as it is right now (8 nodes, 10 edges, 0 notes). An empty `hint` is NOT missing data and is NOT an error. It means: infer this box's meaning from its label and from the codebase. Never ask the user to fill it in.\n\n{\n  \"baseVersion\": 1,\n  \"canvas\": {\n    \"version\": 1,\n    \"nodes\": [\n      {\n        \"id\": \"customers\",\n        \"label\": \"customers\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 80,\n        \"y\": 80\n      },\n      {\n        \"id\": \"addresses\",\n        \"label\": \"addresses\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 80,\n        \"y\": 400\n      },\n      {\n        \"id\": \"orders\",\n        \"label\": \"orders\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 540,\n        \"y\": 400\n      },\n      {\n        \"id\": \"order_items\",\n        \"label\": \"order_items\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 540,\n        \"y\": 720\n      },\n      {\n        \"id\": \"products\",\n        \"label\": \"products\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 1000,\n        \"y\": 720\n      },\n      {\n        \"id\": \"categories\",\n        \"label\": \"categories\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 1000,\n        \"y\": 400\n      },\n      {\n        \"id\": \"reviews\",\n        \"label\": \"reviews\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 1460,\n        \"y\": 400\n      },\n      {\n        \"id\": \"payments\",\n        \"label\": \"payments\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 80,\n        \"y\": 720\n      }\n    ],\n    \"edges\": [\n      {\n        \"id\": \"customers_addresses\",\n        \"from\": \"customers\",\n        \"to\": \"addresses\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"customers_orders\",\n        \"from\": \"customers\",\n        \"to\": \"orders\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"addresses_orders\",\n        \"from\": \"addresses\",\n        \"to\": \"orders\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"orders_order_items\",\n        \"from\": \"orders\",\n        \"to\": \"order_items\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"products_order_items\",\n        \"from\": \"products\",\n        \"to\": \"order_items\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"categories_products\",\n        \"from\": \"categories\",\n        \"to\": \"products\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"categories_categories\",\n        \"from\": \"categories\",\n        \"to\": \"categories\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"products_reviews\",\n        \"from\": \"products\",\n        \"to\": \"reviews\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"customers_reviews\",\n        \"from\": \"customers\",\n        \"to\": \"reviews\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"orders_payments\",\n        \"from\": \"orders\",\n        \"to\": \"payments\",\n        \"label\": \"bire-bir\",\n        \"directed\": false\n      }\n    ],\n    \"notes\": []\n  }\n}",
+      "produced": {
+        "version": 1,
+        "nodes": [
+          {
+            "id": "customers",
+            "label": "customers",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 80,
+            "y": 80
+          },
+          {
+            "id": "addresses",
+            "label": "addresses",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 80,
+            "y": 400
+          },
+          {
+            "id": "orders",
+            "label": "orders",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 540,
+            "y": 400
+          },
+          {
+            "id": "order_items",
+            "label": "order_items",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 540,
+            "y": 720
+          },
+          {
+            "id": "products",
+            "label": "products",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 1000,
+            "y": 720
+          },
+          {
+            "id": "categories",
+            "label": "categories",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 1000,
+            "y": 400
+          },
+          {
+            "id": "reviews",
+            "label": "product_reviews",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 1460,
+            "y": 400
+          },
+          {
+            "id": "payments",
+            "label": "payments",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 80,
+            "y": 720
+          }
+        ],
+        "edges": [
+          {
+            "id": "customers_addresses",
+            "from": "customers",
+            "to": "addresses",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "customers_orders",
+            "from": "customers",
+            "to": "orders",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "addresses_orders",
+            "from": "addresses",
+            "to": "orders",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "orders_order_items",
+            "from": "orders",
+            "to": "order_items",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "products_order_items",
+            "from": "products",
+            "to": "order_items",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "categories_products",
+            "from": "categories",
+            "to": "products",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "categories_categories",
+            "from": "categories",
+            "to": "categories",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "products_reviews",
+            "from": "products",
+            "to": "reviews",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "customers_reviews",
+            "from": "customers",
+            "to": "reviews",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "orders_payments",
+            "from": "orders",
+            "to": "payments",
+            "label": "bire-bir",
+            "directed": false
+          }
+        ],
+        "notes": []
+      }
+    },
+    {
+      "id": "B",
+      "title": "Every table and every relationship label rewritten",
+      "changeSize": "large",
+      "resultSize": "same",
+      "request": "Rewrite every label in the diagram. Give each table an English name prefixed with `tbl_` (for example `customers` becomes `tbl_customer`), and rewrite every relationship label in the `1:N` / `1:1` notation instead of Turkish. Keep the same number of tables and the same number of relationships, keep every id, and keep every position.",
+      "readPayload": "This is the canvas as it is right now (8 nodes, 10 edges, 0 notes). An empty `hint` is NOT missing data and is NOT an error. It means: infer this box's meaning from its label and from the codebase. Never ask the user to fill it in.\n\n{\n  \"baseVersion\": 1,\n  \"canvas\": {\n    \"version\": 1,\n    \"nodes\": [\n      {\n        \"id\": \"customers\",\n        \"label\": \"customers\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 80,\n        \"y\": 80\n      },\n      {\n        \"id\": \"addresses\",\n        \"label\": \"addresses\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 80,\n        \"y\": 400\n      },\n      {\n        \"id\": \"orders\",\n        \"label\": \"orders\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 540,\n        \"y\": 400\n      },\n      {\n        \"id\": \"order_items\",\n        \"label\": \"order_items\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 540,\n        \"y\": 720\n      },\n      {\n        \"id\": \"products\",\n        \"label\": \"products\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 1000,\n        \"y\": 720\n      },\n      {\n        \"id\": \"categories\",\n        \"label\": \"categories\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 1000,\n        \"y\": 400\n      },\n      {\n        \"id\": \"reviews\",\n        \"label\": \"reviews\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 1460,\n        \"y\": 400\n      },\n      {\n        \"id\": \"payments\",\n        \"label\": \"payments\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 80,\n        \"y\": 720\n      }\n    ],\n    \"edges\": [\n      {\n        \"id\": \"customers_addresses\",\n        \"from\": \"customers\",\n        \"to\": \"addresses\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"customers_orders\",\n        \"from\": \"customers\",\n        \"to\": \"orders\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"addresses_orders\",\n        \"from\": \"addresses\",\n        \"to\": \"orders\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"orders_order_items\",\n        \"from\": \"orders\",\n        \"to\": \"order_items\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"products_order_items\",\n        \"from\": \"products\",\n        \"to\": \"order_items\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"categories_products\",\n        \"from\": \"categories\",\n        \"to\": \"products\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"categories_categories\",\n        \"from\": \"categories\",\n        \"to\": \"categories\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"products_reviews\",\n        \"from\": \"products\",\n        \"to\": \"reviews\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"customers_reviews\",\n        \"from\": \"customers\",\n        \"to\": \"reviews\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"orders_payments\",\n        \"from\": \"orders\",\n        \"to\": \"payments\",\n        \"label\": \"bire-bir\",\n        \"directed\": false\n      }\n    ],\n    \"notes\": []\n  }\n}",
+      "produced": {
+        "version": 1,
+        "nodes": [
+          {
+            "id": "customers",
+            "label": "tbl_customer",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 80,
+            "y": 80
+          },
+          {
+            "id": "addresses",
+            "label": "tbl_address",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 80,
+            "y": 400
+          },
+          {
+            "id": "orders",
+            "label": "tbl_order",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 540,
+            "y": 400
+          },
+          {
+            "id": "order_items",
+            "label": "tbl_order_item",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 540,
+            "y": 720
+          },
+          {
+            "id": "products",
+            "label": "tbl_product",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 1000,
+            "y": 720
+          },
+          {
+            "id": "categories",
+            "label": "tbl_category",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 1000,
+            "y": 400
+          },
+          {
+            "id": "reviews",
+            "label": "tbl_review",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 1460,
+            "y": 400
+          },
+          {
+            "id": "payments",
+            "label": "tbl_payment",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 80,
+            "y": 720
+          }
+        ],
+        "edges": [
+          {
+            "id": "customers_addresses",
+            "from": "customers",
+            "to": "addresses",
+            "label": "1:N",
+            "directed": false
+          },
+          {
+            "id": "customers_orders",
+            "from": "customers",
+            "to": "orders",
+            "label": "1:N",
+            "directed": false
+          },
+          {
+            "id": "addresses_orders",
+            "from": "addresses",
+            "to": "orders",
+            "label": "1:N",
+            "directed": false
+          },
+          {
+            "id": "orders_order_items",
+            "from": "orders",
+            "to": "order_items",
+            "label": "1:N",
+            "directed": false
+          },
+          {
+            "id": "products_order_items",
+            "from": "products",
+            "to": "order_items",
+            "label": "1:N",
+            "directed": false
+          },
+          {
+            "id": "categories_products",
+            "from": "categories",
+            "to": "products",
+            "label": "1:N",
+            "directed": false
+          },
+          {
+            "id": "categories_categories",
+            "from": "categories",
+            "to": "categories",
+            "label": "1:N",
+            "directed": false
+          },
+          {
+            "id": "products_reviews",
+            "from": "products",
+            "to": "reviews",
+            "label": "1:N",
+            "directed": false
+          },
+          {
+            "id": "customers_reviews",
+            "from": "customers",
+            "to": "reviews",
+            "label": "1:N",
+            "directed": false
+          },
+          {
+            "id": "orders_payments",
+            "from": "orders",
+            "to": "payments",
+            "label": "1:1",
+            "directed": false
+          }
+        ],
+        "notes": []
+      }
+    },
+    {
+      "id": "C",
+      "title": "Three tables added",
+      "changeSize": "large",
+      "resultSize": "larger",
+      "request": "Add three tables and their relationships, leaving everything already on the canvas exactly as it is:\n- `suppliers` (id, name, contact_email)\n- `product_suppliers`, a junction between `products` and `suppliers` carrying `supplier_sku` and `lead_time_days`\n- `shipments` (id, order_id, carrier, tracking_code, shipped_at), one shipment per order",
+      "readPayload": "This is the canvas as it is right now (8 nodes, 10 edges, 0 notes). An empty `hint` is NOT missing data and is NOT an error. It means: infer this box's meaning from its label and from the codebase. Never ask the user to fill it in.\n\n{\n  \"baseVersion\": 1,\n  \"canvas\": {\n    \"version\": 1,\n    \"nodes\": [\n      {\n        \"id\": \"customers\",\n        \"label\": \"customers\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 80,\n        \"y\": 80\n      },\n      {\n        \"id\": \"addresses\",\n        \"label\": \"addresses\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 80,\n        \"y\": 400\n      },\n      {\n        \"id\": \"orders\",\n        \"label\": \"orders\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 540,\n        \"y\": 400\n      },\n      {\n        \"id\": \"order_items\",\n        \"label\": \"order_items\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 540,\n        \"y\": 720\n      },\n      {\n        \"id\": \"products\",\n        \"label\": \"products\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 1000,\n        \"y\": 720\n      },\n      {\n        \"id\": \"categories\",\n        \"label\": \"categories\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 1000,\n        \"y\": 400\n      },\n      {\n        \"id\": \"reviews\",\n        \"label\": \"reviews\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 1460,\n        \"y\": 400\n      },\n      {\n        \"id\": \"payments\",\n        \"label\": \"payments\",\n        \"hint\": {\n          \"paths\": [],\n          \"note\": \"\"\n        },\n        \"x\": 80,\n        \"y\": 720\n      }\n    ],\n    \"edges\": [\n      {\n        \"id\": \"customers_addresses\",\n        \"from\": \"customers\",\n        \"to\": \"addresses\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"customers_orders\",\n        \"from\": \"customers\",\n        \"to\": \"orders\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"addresses_orders\",\n        \"from\": \"addresses\",\n        \"to\": \"orders\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"orders_order_items\",\n        \"from\": \"orders\",\n        \"to\": \"order_items\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"products_order_items\",\n        \"from\": \"products\",\n        \"to\": \"order_items\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"categories_products\",\n        \"from\": \"categories\",\n        \"to\": \"products\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"categories_categories\",\n        \"from\": \"categories\",\n        \"to\": \"categories\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"products_reviews\",\n        \"from\": \"products\",\n        \"to\": \"reviews\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"customers_reviews\",\n        \"from\": \"customers\",\n        \"to\": \"reviews\",\n        \"label\": \"bire-çok\",\n        \"directed\": false\n      },\n      {\n        \"id\": \"orders_payments\",\n        \"from\": \"orders\",\n        \"to\": \"payments\",\n        \"label\": \"bire-bir\",\n        \"directed\": false\n      }\n    ],\n    \"notes\": []\n  }\n}",
+      "produced": {
+        "version": 1,
+        "nodes": [
+          {
+            "id": "customers",
+            "label": "customers",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 80,
+            "y": 80
+          },
+          {
+            "id": "addresses",
+            "label": "addresses",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 80,
+            "y": 400
+          },
+          {
+            "id": "orders",
+            "label": "orders",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 540,
+            "y": 400
+          },
+          {
+            "id": "order_items",
+            "label": "order_items",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 540,
+            "y": 720
+          },
+          {
+            "id": "products",
+            "label": "products",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 1000,
+            "y": 720
+          },
+          {
+            "id": "categories",
+            "label": "categories",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 1000,
+            "y": 400
+          },
+          {
+            "id": "reviews",
+            "label": "reviews",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 1460,
+            "y": 400
+          },
+          {
+            "id": "payments",
+            "label": "payments",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 80,
+            "y": 720
+          },
+          {
+            "id": "suppliers",
+            "label": "suppliers",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 1460,
+            "y": 720
+          },
+          {
+            "id": "product_suppliers",
+            "label": "product_suppliers",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 1460,
+            "y": 1040
+          },
+          {
+            "id": "shipments",
+            "label": "shipments",
+            "hint": {
+              "paths": [],
+              "note": ""
+            },
+            "x": 540,
+            "y": 1040
+          }
+        ],
+        "edges": [
+          {
+            "id": "customers_addresses",
+            "from": "customers",
+            "to": "addresses",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "customers_orders",
+            "from": "customers",
+            "to": "orders",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "addresses_orders",
+            "from": "addresses",
+            "to": "orders",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "orders_order_items",
+            "from": "orders",
+            "to": "order_items",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "products_order_items",
+            "from": "products",
+            "to": "order_items",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "categories_products",
+            "from": "categories",
+            "to": "products",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "categories_categories",
+            "from": "categories",
+            "to": "categories",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "products_reviews",
+            "from": "products",
+            "to": "reviews",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "customers_reviews",
+            "from": "customers",
+            "to": "reviews",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "orders_payments",
+            "from": "orders",
+            "to": "payments",
+            "label": "bire-bir",
+            "directed": false
+          },
+          {
+            "id": "products_product_suppliers",
+            "from": "products",
+            "to": "product_suppliers",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "suppliers_product_suppliers",
+            "from": "suppliers",
+            "to": "product_suppliers",
+            "label": "bire-çok",
+            "directed": false
+          },
+          {
+            "id": "orders_shipments",
+            "from": "orders",
+            "to": "shipments",
+            "label": "bire-bir",
+            "directed": false
+          }
+        ],
+        "notes": []
+      }
+    }
+  ],
+  "toolPayloadSizes": {
+    "getCanvasSchema": {
+      "chars": 33,
+      "bytes": 33
+    },
+    "renderCanvasSchema": {
+      "chars": 3465,
+      "bytes": 3472
+    },
+    "descriptions": {
+      "chars": 1573,
+      "bytes": 1580
+    }
+  }
+}

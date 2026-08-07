@@ -1,24 +1,46 @@
+import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 
 import { WebSocketServer, type WebSocket } from "ws";
 
-import { browserToBridge, WS_PATH, type BridgeToBrowser } from "../shared/messages.js";
+import {
+  browserToBridge,
+  WS_PATH,
+  type BridgeToBrowser,
+  type CanvasState,
+} from "../shared/messages.js";
 import { CANVAS_VERSION, type CanvasSchema } from "../shared/schema.js";
+
+/** How often to ping each canvas; a socket that misses one round is dropped. */
+const HEARTBEAT_MS = 15_000;
+
+/** How long to wait for an open canvas to answer a read before giving up. */
+const READ_TIMEOUT_MS = 2_000;
+
+/** A canvas snapshot, plus where it came from and when. */
+export interface CanvasReading extends CanvasState {
+  live: boolean;
+  at: Date;
+}
 
 /**
  * The live link between the bridge and the open canvas in the browser.
  *
+ * The browser owns the canvas. The bridge keeps a last-known copy only so it has
+ * something to say when no canvas is open, and it says so plainly when it falls
+ * back to it.
+ *
  * One session, one project: every connected canvas sees the same diagram, and
  * there is no room concept.
  */
-/** How often to ping each canvas; a socket that misses one round is dropped. */
-const HEARTBEAT_MS = 15_000;
-
 export class CanvasHub {
   private readonly clients = new Set<WebSocket>();
 
   /** Sockets that were pinged and have not answered yet. */
   private readonly awaitingPong = new Set<WebSocket>();
+
+  /** Reads in flight, keyed by request id. */
+  private readonly pendingReads = new Map<string, (state: CanvasState) => void>();
 
   /**
    * The last diagram Claude asked for. Replayed to a canvas that connects
@@ -28,11 +50,10 @@ export class CanvasHub {
   private lastDrawn: CanvasSchema | undefined;
 
   /**
-   * What the user last pressed Send on. Staged here and nowhere else: it is not
-   * pushed into Claude's context, and Claude sees it only when the user's next
-   * message makes it call `get_canvas`.
+   * The most recent canvas we saw, from a live read or from the user pressing
+   * Send. Only used when no canvas is open, and always labelled as stale.
    */
-  private staged: { schema: CanvasSchema; at: Date } | undefined;
+  private lastKnown: CanvasReading | undefined;
 
   private wss: WebSocketServer | undefined;
   private heartbeat: NodeJS.Timeout | undefined;
@@ -69,6 +90,17 @@ export class CanvasHub {
     this.heartbeat.unref();
   }
 
+  private pingAll(): void {
+    for (const socket of this.clients) {
+      if (this.awaitingPong.has(socket)) {
+        socket.terminate(); // `close` fires, which drops it from the set.
+        continue;
+      }
+      this.awaitingPong.add(socket);
+      socket.ping();
+    }
+  }
+
   /**
    * Drops every canvas link. Without this the HTTP server cannot finish closing —
    * a websocket is a connection that never ends on its own, so shutting down
@@ -79,18 +111,8 @@ export class CanvasHub {
     for (const socket of this.clients) socket.terminate();
     this.clients.clear();
     this.awaitingPong.clear();
+    this.pendingReads.clear();
     this.wss?.close();
-  }
-
-  private pingAll(): void {
-    for (const socket of this.clients) {
-      if (this.awaitingPong.has(socket)) {
-        socket.terminate(); // `close` fires, which drops it from the set.
-        continue;
-      }
-      this.awaitingPong.add(socket);
-      socket.ping();
-    }
   }
 
   get canvasCount(): number {
@@ -107,8 +129,63 @@ export class CanvasHub {
     return reached;
   }
 
-  private log(what: string): void {
-    console.log(`${what} (${this.clients.size} open)`);
+  /**
+   * Asks the open canvas what is on it right now.
+   *
+   * Falls back to the last thing we saw when no canvas answers, flagged with
+   * `live: false` so the caller can say so rather than passing off a stale
+   * snapshot as the current state. Returns undefined only when there is nothing
+   * to fall back on either.
+   */
+  async read(): Promise<CanvasReading | undefined> {
+    const socket = this.firstOpenCanvas();
+    if (!socket) return this.stale();
+
+    const requestId = randomUUID();
+    const answered = new Promise<CanvasState | undefined>((resolve) => {
+      this.pendingReads.set(requestId, resolve);
+      setTimeout(() => {
+        if (this.pendingReads.delete(requestId)) resolve(undefined);
+      }, READ_TIMEOUT_MS).unref();
+    });
+
+    if (!send(socket, { type: "read", requestId })) {
+      this.pendingReads.delete(requestId);
+      return this.stale();
+    }
+
+    const state = await answered;
+    if (!state) return this.stale();
+
+    return this.remember(state, true);
+  }
+
+  /** The last canvas we saw, without asking the browser. */
+  lastKnownCanvas(): CanvasReading | undefined {
+    return this.lastKnown;
+  }
+
+  private remember(state: CanvasState, live: boolean): CanvasReading {
+    this.lastKnown = { ...state, live, at: new Date() };
+    return this.lastKnown;
+  }
+
+  /**
+   * The remembered canvas, marked as no longer live. Handing back the stored
+   * reading as-is would keep whatever `live` flag it was recorded with, and a
+   * reading taken while the canvas was open would then be passed off as current
+   * long after the browser closed.
+   */
+  private stale(): CanvasReading | undefined {
+    return this.lastKnown === undefined ? undefined : { ...this.lastKnown, live: false };
+  }
+
+  /** Only one canvas is asked, so two open tabs cannot answer with two revisions. */
+  private firstOpenCanvas(): WebSocket | undefined {
+    for (const socket of this.clients) {
+      if (socket.readyState === socket.OPEN) return socket;
+    }
+    return undefined;
   }
 
   private receive(raw: string): void {
@@ -121,21 +198,26 @@ export class CanvasHub {
     if (!parsed.success) return;
 
     switch (parsed.data.type) {
+      case "canvas": {
+        const { requestId, ...state } = parsed.data;
+        this.pendingReads.get(requestId)?.(state);
+        this.pendingReads.delete(requestId);
+        break;
+      }
       case "schema": {
-        const { schema } = parsed.data;
-        this.staged = { schema, at: new Date() };
+        const { type: _type, ...state } = parsed.data;
+        this.remember(state, false);
         console.log(
-          `canvas staged by the user (${schema.nodes.length} nodes, ` +
-            `${schema.edges.length} edges, ${schema.notes.length} notes)`,
+          `canvas sent by the user (${state.schema.nodes.length} nodes, ` +
+            `${state.schema.edges.length} edges, ${state.schema.notes.length} notes)`,
         );
         break;
       }
     }
   }
 
-  /** What `get_canvas` should return, or undefined if the user hasn't sent anything. */
-  stagedCanvas(): { schema: CanvasSchema; at: Date } | undefined {
-    return this.staged;
+  private log(what: string): void {
+    console.log(`${what} (${this.clients.size} open)`);
   }
 }
 

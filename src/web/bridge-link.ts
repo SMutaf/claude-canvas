@@ -1,16 +1,18 @@
-import { bridgeToBrowser, WS_PATH } from "../shared/messages.js";
+import { bridgeToBrowser, WS_PATH, type CanvasState } from "../shared/messages.js";
 import type { CanvasSchema } from "../shared/schema.js";
 
 export type LinkStatus = "connecting" | "open" | "closed";
 
 interface Handlers {
   onDraw(schema: CanvasSchema): void;
+  /** Asked when Claude reads the canvas. Must describe the canvas as it is now. */
+  onRead(): CanvasState;
   onStatus(status: LinkStatus): void;
 }
 
 export interface BridgeLink {
-  /** Sends the canvas to the bridge to be staged. False if the link is down. */
-  send(schema: CanvasSchema): boolean;
+  /** Sends the canvas to the bridge because the user pressed Send. */
+  send(state: CanvasState): boolean;
   close(): void;
 }
 
@@ -19,11 +21,10 @@ const RECONNECT_DELAY_MS = 1000;
 /**
  * Keeps a websocket open to the bridge that served this page.
  *
- * Reconnecting is about surviving a bridge restart — nothing is pushed on its
- * own in either direction. The bridge sends a diagram only when Claude calls
- * `render_canvas`, and this sends one only when the user presses Send.
+ * The canvas answers questions; it does not stream. Reconnecting is about
+ * surviving a bridge restart — nothing is pushed on its own in either direction.
  */
-export function connectToBridge({ onDraw, onStatus }: Handlers): BridgeLink {
+export function connectToBridge({ onDraw, onRead, onStatus }: Handlers): BridgeLink {
   const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${WS_PATH}`;
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -37,7 +38,11 @@ export function connectToBridge({ onDraw, onStatus }: Handlers): BridgeLink {
 
     socket.addEventListener("message", (event) => {
       const message = parse(event.data);
-      if (message?.type === "draw") onDraw(message.schema);
+      if (message?.type === "draw") {
+        onDraw(message.schema);
+      } else if (message?.type === "read") {
+        socket?.send(JSON.stringify({ type: "canvas", requestId: message.requestId, ...onRead() }));
+      }
     });
 
     socket.addEventListener("close", () => {
@@ -50,9 +55,9 @@ export function connectToBridge({ onDraw, onStatus }: Handlers): BridgeLink {
   open();
 
   return {
-    send(schema) {
+    send(state) {
       if (socket?.readyState !== WebSocket.OPEN) return false;
-      socket.send(JSON.stringify({ type: "schema", schema }));
+      socket.send(JSON.stringify({ type: "schema", ...state }));
       return true;
     },
     close() {

@@ -2,13 +2,16 @@ import type { Editor, TLArrowBinding, TLArrowShape, TLShape } from "tldraw";
 
 import {
   CANVAS_VERSION,
+  colourSchema,
   type CanvasEdge,
   type CanvasNode,
   type CanvasNote,
   type CanvasSchema,
+  type Colour,
 } from "../../shared/schema.js";
 import { fromShapeId } from "./ids.js";
 import { hintOf, targetOf } from "./meta.js";
+import { DEFAULT_COLOUR } from "./schemaToCanvas.js";
 
 export interface CanvasReading {
   schema: CanvasSchema;
@@ -40,6 +43,7 @@ export function canvasToSchema(editor: Editor): CanvasReading {
         nodes.push({
           id: fromShapeId(shape.id),
           label: textOf(editor, shape),
+          ...colourOf(shape),
           hint: hintOf(shape),
           x: round(shape.x),
           y: round(shape.y),
@@ -121,6 +125,17 @@ function edgeOf(
     ...(label === "" ? {} : { label }),
     directed: arrow.props.arrowheadEnd !== "none" || arrow.props.arrowheadStart !== "none",
   };
+}
+
+/**
+ * Colour is reported only when it is not the default, so a diagram nobody has
+ * coloured keeps a payload free of noise — and `color` in the schema always means
+ * "somebody chose this".
+ */
+function colourOf(shape: TLShape): { color?: Colour } {
+  const parsed = colourSchema.safeParse((shape as { props?: { color?: unknown } }).props?.color);
+  if (!parsed.success || parsed.data === DEFAULT_COLOUR) return {};
+  return { color: parsed.data };
 }
 
 /** Shape labels are rich text on the canvas; the schema carries plain text. */

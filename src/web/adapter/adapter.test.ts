@@ -226,6 +226,49 @@ describe("fields tldraw has no place for", () => {
   });
 });
 
+describe("colour", () => {
+  it("round-trips a coloured box", () => {
+    const editor = newEditor();
+    const coloured: CanvasSchema = {
+      version: CANVAS_VERSION,
+      nodes: [
+        { id: "n", label: "Worker", color: "blue", hint: { paths: [], note: "" }, x: 0, y: 0 },
+      ],
+      edges: [],
+      notes: [],
+    };
+
+    schemaToCanvas(coloured, editor);
+
+    const shape = editor.getShape(toShapeId("n")) as
+      | { props: { color: string; labelColor: string } }
+      | undefined;
+    assert.equal(shape?.props.color, "blue");
+    assert.equal(shape?.props.labelColor, "blue", "the label is what the user asked to colour");
+    assert.deepEqual(canvasToSchema(editor).schema, coloured);
+  });
+
+  it("leaves colour out when nobody chose one, keeping payloads free of noise", () => {
+    const editor = newEditor();
+    schemaToCanvas(DIAGRAM, editor);
+
+    const node = canvasToSchema(editor).schema.nodes[0];
+    assert.ok(node && !("color" in node));
+  });
+
+  it("returns a box to black when a later render drops its colour", () => {
+    const editor = newEditor();
+    const node = { id: "n", label: "W", hint: { paths: [], note: "" }, x: 0, y: 0 };
+    schemaToCanvas(
+      { version: CANVAS_VERSION, nodes: [{ ...node, color: "red" }], edges: [], notes: [] },
+      editor,
+    );
+    schemaToCanvas({ version: CANVAS_VERSION, nodes: [node], edges: [], notes: [] }, editor);
+
+    assert.ok(!("color" in (canvasToSchema(editor).schema.nodes[0] ?? {})));
+  });
+});
+
 describe("placement", () => {
   it("puts a node where the schema says", () => {
     const editor = newEditor();
