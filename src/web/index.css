@@ -125,6 +125,10 @@ body {
   font-weight: 600;
 }
 
+.crumbs__gap {
+  color: #999;
+}
+
 /*
  * Badges for boxes that have an inside. The layer itself is transparent to the
  * pointer so the canvas underneath keeps working; only the badges take clicks.

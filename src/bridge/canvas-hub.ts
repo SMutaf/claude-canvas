@@ -11,7 +11,12 @@ import {
   type LevelMessage,
   type LevelStep,
 } from "../shared/messages.js";
-import { CANVAS_VERSION, emptyCanvas, type CanvasSchema } from "../shared/schema.js";
+import {
+  CANVAS_VERSION,
+  canvasHasContent,
+  emptyCanvas,
+  type CanvasSchema,
+} from "../shared/schema.js";
 import {
   CanvasStore,
   ROOT_CANVAS_ID,
@@ -148,7 +153,9 @@ export class CanvasHub {
    */
   draw(schema: CanvasSchema, canvasId: string = this.viewing): number {
     this.canvases.record(canvasId, schema);
-    return canvasId === this.viewing ? this.broadcast({ type: "draw", schema }) : 0;
+    const reached = canvasId === this.viewing ? this.broadcast({ type: "draw", schema }) : 0;
+    this.ensureViewable();
+    return reached;
   }
 
   /** Returns how many canvases took the message, which is how "on screen" is known. */
@@ -228,8 +235,10 @@ export class CanvasHub {
   private async enter(canvasId: string): Promise<void> {
     if (canvasId === this.viewing) return;
 
-    if (!this.canvases.has(canvasId)) {
-      console.log(`ignoring a request to view unknown canvas "${canvasId}"`);
+    // A detached level is refused as firmly as one that never existed: there would
+    // be no way back out of it.
+    if (!this.canvases.isReachable(canvasId)) {
+      console.log(`ignoring a request to view unreachable canvas "${canvasId}"`);
       this.broadcast(this.levelOf(this.viewing));
       return;
     }
@@ -296,6 +305,14 @@ export class CanvasHub {
     if (canvasId !== undefined) {
       if (!this.canvases.has(canvasId)) {
         return { error: `No canvas with id "${canvasId}". ${this.knownCanvasesHint()}` };
+      }
+      if (!this.canvases.isReachable(canvasId)) {
+        return {
+          error:
+            `Canvas "${canvasId}" is detached: the box it was inside has been deleted, so ` +
+            "nobody can reach it. Draw on a level that exists, or open a new inside with " +
+            "`parent`.",
+        };
       }
       return { canvasId };
     }
@@ -364,7 +381,7 @@ export class CanvasHub {
   /** For error messages: which levels exist, so a wrong id is recoverable. */
   knownCanvases(): string {
     return `Known canvases: ${this.canvases
-      .all()
+      .reachable()
       .map((record) => record.canvasId)
       .join(", ")}.`;
   }
@@ -380,7 +397,25 @@ export class CanvasHub {
 
   private remember(canvasId: string, state: CanvasState, live: boolean): CanvasReading {
     const record = this.canvases.record(canvasId, state.schema, state.revision);
+    this.ensureViewable();
     return { ...state, live, at: record.at };
+  }
+
+  /**
+   * Moves the canvas out of a level that can no longer be reached.
+   *
+   * Deleting a box takes the way into its canvas with it, and that can happen while
+   * the user is standing inside — Claude redraws the level above, or a second tab
+   * deletes the box. A canvas left showing a level with no way back is a trap, so
+   * it is walked up to the nearest level that still exists.
+   */
+  private ensureViewable(): void {
+    if (this.canvases.isReachable(this.viewing)) return;
+
+    const fallback = this.canvases.nearestReachable(this.viewing);
+    console.log(`level "${this.viewing}" is no longer reachable; going up to "${fallback}"`);
+    this.viewing = fallback;
+    this.broadcast(this.levelOf(fallback));
   }
 
   /**
@@ -447,17 +482,8 @@ export class CanvasHub {
   }
 }
 
-/**
- * An empty canvas is not worth replaying to a browser that just opened, and not
- * worth offering Claude as "the last state" either — it says nothing the empty
- * default does not already say.
- */
-function hasContent(schema: CanvasSchema): boolean {
-  return schema.nodes.length > 0 || schema.edges.length > 0 || schema.notes.length > 0;
-}
-
 function asReading(record: CanvasRecord | undefined, live: boolean): CanvasReading | undefined {
-  if (!record || !hasContent(record.schema)) return undefined;
+  if (!record || !canvasHasContent(record.schema)) return undefined;
   return {
     schema: record.schema,
     revision: record.revision,

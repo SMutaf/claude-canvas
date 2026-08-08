@@ -10,6 +10,14 @@ function diagram(...labels: string[]): CanvasSchema {
   });
 }
 
+/** What the parent looks like once a box has been given an inside. */
+function withInside(schema: CanvasSchema, nodeId: string, childCanvasId: string): CanvasSchema {
+  return {
+    ...schema,
+    nodes: schema.nodes.map((node) => (node.id === nodeId ? { ...node, childCanvasId } : node)),
+  };
+}
+
 describe("a fresh store", () => {
   it("holds a root canvas and nothing else", () => {
     const store = new CanvasStore();
@@ -26,7 +34,7 @@ describe("recording a level", () => {
     const store = new CanvasStore();
     const child = store.createChild({ canvasId: ROOT_CANVAS_ID, nodeId: "core" });
 
-    store.record(ROOT_CANVAS_ID, diagram("core", "web"));
+    store.record(ROOT_CANVAS_ID, withInside(diagram("core", "web"), "core", child.canvasId));
     store.record(child.canvasId, diagram("parser", "resolver", "emitter"));
 
     assert.equal(store.get(ROOT_CANVAS_ID)?.schema.nodes.length, 2);
@@ -37,7 +45,7 @@ describe("recording a level", () => {
     const store = new CanvasStore();
     const child = store.createChild({ canvasId: ROOT_CANVAS_ID, nodeId: "core" });
 
-    const root = store.record(ROOT_CANVAS_ID, diagram("core"));
+    const root = store.record(ROOT_CANVAS_ID, withInside(diagram("core"), "core", child.canvasId));
     const inner = store.record(child.canvasId, diagram("parser"));
 
     assert.notEqual(root.revision, inner.revision);
@@ -62,6 +70,87 @@ describe("recording a level", () => {
 
     assert.equal(store.record(ROOT_CANVAS_ID, schema, 12345).revision, 12345);
     assert.equal(store.record(ROOT_CANVAS_ID, schema).revision, canvasRevision(schema));
+  });
+});
+
+describe("a box with an inside being deleted", () => {
+  /** Root with `core` opened up, and something drawn in there. */
+  function withOpenedCore() {
+    const store = new CanvasStore();
+    const child = store.createChild({ canvasId: ROOT_CANVAS_ID, nodeId: "core" });
+    store.record(ROOT_CANVAS_ID, withInside(diagram("core", "web"), "core", child.canvasId));
+    store.record(child.canvasId, diagram("parser", "resolver"));
+    return { store, childId: child.canvasId };
+  }
+
+  it("takes the way in with it, without throwing the contents away", () => {
+    const { store, childId } = withOpenedCore();
+
+    // The user deletes the `core` box, and the canvas is sent back without it.
+    store.record(ROOT_CANVAS_ID, diagram("web"));
+
+    assert.equal(store.isReachable(childId), false);
+    assert.equal(
+      store.get(childId)?.schema.nodes.length,
+      2,
+      "what the user drew in there is still held",
+    );
+    assert.deepEqual(
+      store.reachable().map((record) => record.canvasId),
+      [ROOT_CANVAS_ID],
+      "and it is no longer offered as somewhere to draw",
+    );
+  });
+
+  it("drops an inside that was never filled in, rather than leaving litter", () => {
+    const store = new CanvasStore();
+    const child = store.createChild({ canvasId: ROOT_CANVAS_ID, nodeId: "core" });
+    store.record(ROOT_CANVAS_ID, withInside(diagram("core"), "core", child.canvasId));
+
+    store.record(ROOT_CANVAS_ID, diagram("core"));
+
+    assert.equal(store.get(child.canvasId), undefined);
+    assert.equal(store.count, 1);
+  });
+
+  it("brings the canvas back when the box comes back, as an undo would", () => {
+    const { store, childId } = withOpenedCore();
+    store.record(ROOT_CANVAS_ID, diagram("web"));
+
+    store.record(ROOT_CANVAS_ID, withInside(diagram("core", "web"), "core", childId));
+
+    assert.equal(store.isReachable(childId), true);
+    assert.deepEqual(
+      store.get(childId)?.schema.nodes.map((node) => node.id),
+      ["parser", "resolver"],
+      "with everything that was inside it",
+    );
+  });
+
+  it("takes everything below it too, and gives it all back together", () => {
+    const { store, childId } = withOpenedCore();
+    const grandChild = store.createChild({ canvasId: childId, nodeId: "parser" });
+    store.record(childId, withInside(diagram("parser", "resolver"), "parser", grandChild.canvasId));
+    store.record(grandChild.canvasId, diagram("tokens"));
+
+    store.record(ROOT_CANVAS_ID, diagram("web"));
+    assert.equal(store.isReachable(grandChild.canvasId), false, "a level deeper is no nearer");
+
+    store.record(ROOT_CANVAS_ID, withInside(diagram("core", "web"), "core", childId));
+    assert.equal(store.isReachable(grandChild.canvasId), true);
+    assert.equal(store.get(grandChild.canvasId)?.schema.nodes[0]?.id, "tokens");
+  });
+
+  it("sends a canvas standing on a detached level back to the nearest one that exists", () => {
+    const { store, childId } = withOpenedCore();
+    const grandChild = store.createChild({ canvasId: childId, nodeId: "parser" });
+    store.record(childId, withInside(diagram("parser"), "parser", grandChild.canvasId));
+    store.record(grandChild.canvasId, diagram("tokens"));
+
+    store.record(ROOT_CANVAS_ID, diagram("web"));
+
+    assert.equal(store.nearestReachable(grandChild.canvasId), ROOT_CANVAS_ID);
+    assert.equal(store.nearestReachable("cnv_never_existed"), ROOT_CANVAS_ID);
   });
 });
 

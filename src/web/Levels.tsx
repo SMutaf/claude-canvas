@@ -21,32 +21,35 @@ export function Breadcrumb({
   if (trail.length < 2) return null;
 
   const up = trail[trail.length - 2];
+  const shown = shorten(trail);
 
   return (
-    <nav className="crumbs" aria-label="Diagram levels">
+    <nav className="crumbs" aria-label="Diagram levels" title={trail.map(nameOf).join(" › ")}>
       {up && (
         <button
           type="button"
           className="crumbs__up"
           onClick={() => onEnter(up.canvasId)}
-          title={`Back to ${up.label}`}
+          title={`Back to ${nameOf(up)}`}
         >
           ↑ Up
         </button>
       )}
       <ol className="crumbs__path">
-        {trail.map((step, index) => {
-          const here = index === trail.length - 1;
+        {shown.map((step, index) => {
+          const here = index === shown.length - 1;
           return (
-            <li key={step.canvasId} className="crumbs__step">
+            <li key={step === GAP ? "gap" : step.canvasId} className="crumbs__step">
               {index > 0 && <span className="crumbs__sep">›</span>}
-              {here ? (
+              {step === GAP ? (
+                <span className="crumbs__gap">…</span>
+              ) : here ? (
                 <span className="crumbs__here" aria-current="page">
-                  {step.label}
+                  {nameOf(step)}
                 </span>
               ) : (
                 <button type="button" onClick={() => onEnter(step.canvasId)}>
-                  {step.label}
+                  {nameOf(step)}
                 </button>
               )}
             </li>
@@ -55,6 +58,26 @@ export function Breadcrumb({
       </ol>
     </nav>
   );
+}
+
+/** Stands in for the levels left out of a long path. */
+const GAP = "gap" as const;
+
+/**
+ * Keeps a deep path readable: the root, an ellipsis, then the last two levels.
+ *
+ * The middle is what gets dropped because it is the least useful — where you came
+ * from and where you are matter, and the whole path is still in the tooltip. Up
+ * always works regardless, so nothing becomes unreachable by being hidden.
+ */
+function shorten(trail: LevelStep[]): (LevelStep | typeof GAP)[] {
+  if (trail.length <= 4) return trail;
+  return [trail[0] as LevelStep, GAP, ...trail.slice(-2)];
+}
+
+/** A box with no label still has to be clickable, so it gets a name. */
+function nameOf(step: LevelStep): string {
+  return step.label.trim() === "" ? "Untitled box" : step.label;
 }
 
 /**

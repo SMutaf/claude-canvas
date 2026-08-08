@@ -90,6 +90,10 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
       // user "no canvas is open" when their canvas is open on another level would
       // send them looking for a problem that is not there.
       const elsewhere = hub.canvasCount > 0 && level.canvasId !== hub.viewingCanvasId;
+      const detached = !hub.canvases.isReachable(level.canvasId)
+        ? " This level is detached: the box it was inside has been deleted, so the user cannot " +
+          "reach it. It is kept in case that box comes back; do not draw here."
+        : "";
 
       const lead = reading.live
         ? `${whereItIs(level)} This is what is on it right now (${counts}).`
@@ -107,7 +111,7 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
           ? ` The canvas also holds things this schema cannot carry: ${reading.unsent.join("; ")}.`
           : "";
 
-      return payload(reading.schema, reading.revision, `${lead}${notes}`, level);
+      return payload(reading.schema, reading.revision, `${lead}${notes}${detached}`, level);
     },
   );
 
@@ -137,7 +141,9 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         "code they point at, reading the files first — an inside invented from the label is worse",
         "than no inside at all. To redraw a level that already exists, pass `canvasId`.",
         "With neither, the diagram goes to the level the user is looking at.",
-        "Never invent a `childCanvasId` on a node yourself: the bridge assigns it.",
+        "Never invent a `childCanvasId` on a node yourself: the bridge assigns it — but DO carry",
+        "an existing one through unchanged when you redraw a level. A box that comes back without",
+        "its `childCanvasId` has lost its inside, and everything the user built in there with it.",
       ].join(" "),
       inputSchema: {
         ...canvasSchemaShape,

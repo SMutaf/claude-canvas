@@ -80,7 +80,9 @@ export const nodeSchema = z.object({
     .describe(
       "Set when this box has a canvas of its own that the user can step into. Assigned by the " +
         "bridge, never invented: to give a box an inside, call `render_canvas` with `parent`. " +
-        "Absent means the box has no inside — which is the normal case, not missing data.",
+        "Absent means the box has no inside — which is the normal case, not missing data. " +
+        "When you redraw a level, keep the value the box already had: leaving it out detaches " +
+        "whatever the user built in there.",
     ),
   hint: hintSchema.default({ paths: [], note: "" }).describe(HINT_CONTRACT),
   x: z.number().describe("Canvas x coordinate of the box's top-left corner."),
@@ -143,6 +145,16 @@ export type CanvasSchema = z.infer<typeof canvasSchema>;
 /** What the canvas looks like before anything has been drawn on it. */
 export function emptyCanvas(): CanvasSchema {
   return { version: CANVAS_VERSION, nodes: [], edges: [], notes: [] };
+}
+
+/**
+ * Whether there is anything on this canvas at all. An empty one is not worth
+ * replaying to a browser, not worth offering Claude as "the last state", and not
+ * worth keeping once nothing points at it — it says nothing the empty default
+ * does not already say.
+ */
+export function canvasHasContent(canvas: CanvasSchema): boolean {
+  return canvas.nodes.length > 0 || canvas.edges.length > 0 || canvas.notes.length > 0;
 }
 
 /**

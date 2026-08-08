@@ -740,6 +740,101 @@ describe("stepping in and out of levels", () => {
   });
 });
 
+describe("deleting a box that has an inside", () => {
+  const ctx = withBridge();
+
+  /** Root showing two boxes, with `orders` opened up and drawn in. */
+  async function withOpenedBox() {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next(); // hello
+    const onOpen = await waitFor(async () => canvas.level);
+    if (onOpen.canvasId !== "root") {
+      canvas.enter("root");
+      await canvas.waitForLevel("root");
+    }
+    canvas.setCanvas(DIAGRAM);
+
+    const opened = await ctx.call("render_canvas", {
+      nodes: [{ id: "order-lines", label: "Order lines", x: 0, y: 0 }],
+      parent: { canvasId: "root", nodeId: "orders" },
+    });
+    const childId = /canvasId "([^"]+)"/.exec(opened.text)?.[1] ?? "";
+
+    // The canvas comes back carrying the id the bridge attached, as the real one does.
+    canvas.setCanvas({
+      ...DIAGRAM,
+      nodes: DIAGRAM.nodes.map((node) =>
+        node.id === "orders" ? { ...node, childCanvasId: childId } : node,
+      ),
+    });
+
+    return { canvas, childId };
+  }
+
+  it("keeps what was inside, but stops offering a level nobody can reach", async () => {
+    const { canvas, childId } = await withOpenedBox();
+
+    // The user deletes the box and sends the canvas without it.
+    canvas.pressSend(canvasSchema.parse(oneBox("customers", 0, 0)));
+    await waitFor(async () =>
+      (await ctx.call("get_canvas")).canvas().nodes.length === 1 ? true : undefined,
+    );
+
+    const detached = await ctx.call("get_canvas", { canvasId: childId });
+    assert.ok(!detached.isError, "it is still readable, so nothing has been thrown away");
+    assert.match(detached.text, /This level is detached/);
+    assert.equal(detached.canvas().nodes[0]?.id, "order-lines");
+
+    const refused = await ctx.call("render_canvas", {
+      ...oneBox("nope", 0, 0),
+      canvasId: childId,
+    });
+    assert.ok(refused.isError);
+    assert.match(refused.text, /is detached: the box it was inside has been deleted/);
+
+    // And it is not offered as somewhere to go.
+    const listing = await ctx.call("render_canvas", {
+      ...oneBox("a", 0, 0),
+      canvasId: "cnv_made_up",
+    });
+    assert.ok(!listing.text.includes(childId), `detached level offered in: ${listing.text}`);
+
+    canvas.close();
+  });
+
+  it("walks the canvas back up when the level it is standing on is deleted", async () => {
+    const { canvas, childId } = await withOpenedBox();
+
+    canvas.enter(childId);
+    await canvas.waitForLevel(childId);
+
+    // Claude redraws the level above without that box — the way back in is gone
+    // while the user is standing inside it.
+    await ctx.call("render_canvas", { ...oneBox("customers", 0, 0), canvasId: "root" });
+
+    const back = await canvas.waitForLevel("root");
+    assert.deepEqual(back.trail, [{ canvasId: "root", label: "Root" }]);
+
+    canvas.close();
+  });
+
+  it("refuses to step into a level that has been detached", async () => {
+    const { canvas, childId } = await withOpenedBox();
+
+    canvas.pressSend(canvasSchema.parse(oneBox("customers", 0, 0)));
+    await waitFor(async () =>
+      (await ctx.call("get_canvas")).canvas().nodes.length === 1 ? true : undefined,
+    );
+
+    canvas.enter(childId);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    assert.equal(canvas.level?.canvasId, "root", "the canvas stays where it can get back from");
+
+    canvas.close();
+  });
+});
+
 describe("what the user sends by hand", () => {
   const ctx = withBridge();
 
