@@ -68,7 +68,7 @@ function nodeShape(node: CanvasNode): TLShapePartial<TLGeoShape> {
     type: "geo",
     x: node.x,
     y: node.y,
-    meta: nodeMeta(node.hint),
+    meta: nodeMeta(node.hint, node.childCanvasId),
     props: {
       geo: "rectangle",
       w: NODE_WIDTH,

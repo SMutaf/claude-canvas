@@ -8,15 +8,19 @@ import { hintSchema, type Hint } from "../../shared/schema.js";
  *
  * Two reasons this matters when reading the canvas back:
  * - A tldraw `geo` shape is only a node because we say so.
- * - `hint` and a note's `target` have no tldraw equivalent, so without keeping
- *   them here they would be lost on the round trip through the canvas.
+ * - `hint`, a note's `target` and a box's `childCanvasId` have no tldraw
+ *   equivalent, so without keeping them here they would be lost on the round trip
+ *   through the canvas. Losing childCanvasId would sever a drill-down: the box
+ *   would come back looking like it never had an inside.
  */
 export const CANVAS_KIND = "canvasKind";
 
 export type CanvasKind = "node" | "edge" | "note";
 
-export function nodeMeta(hint: Hint) {
-  return { [CANVAS_KIND]: "node", hint };
+export function nodeMeta(hint: Hint, childCanvasId?: string) {
+  return childCanvasId === undefined
+    ? { [CANVAS_KIND]: "node", hint }
+    : { [CANVAS_KIND]: "node", hint, childCanvasId };
 }
 
 export function edgeMeta() {
@@ -44,6 +48,14 @@ export function hintOf(shape: TLShape): Hint {
 }
 
 export function targetOf(shape: TLShape): string | undefined {
-  const target = shape.meta["target"];
-  return typeof target === "string" && target.length > 0 ? target : undefined;
+  return nonEmptyString(shape.meta["target"]);
+}
+
+/** The canvas behind this box, if it has one. */
+export function childCanvasIdOf(shape: TLShape): string | undefined {
+  return nonEmptyString(shape.meta["childCanvasId"]);
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
 }

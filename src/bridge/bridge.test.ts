@@ -248,7 +248,7 @@ describe("a render built on a stale reading", () => {
     });
 
     assert.ok(rejected.isError);
-    assert.match(rejected.text, /the canvas has changed since you read it/);
+    assert.match(rejected.text, /canvas "root" has changed since you read it/);
     assert.match(rejected.text, new RegExp(`baseVersion ${baseVersion}`));
     assert.equal(rejected.canvas().nodes[0]?.x, 500, "the current canvas comes back");
     assert.equal(rejected.baseVersion(), canvas.revision);
@@ -286,6 +286,186 @@ describe("a render built on a stale reading", () => {
 
     assert.ok(!result.isError);
     assert.match(result.text, /Sent to the canvas/);
+
+    canvas.close();
+  });
+});
+
+describe("a box with a canvas of its own", () => {
+  const ctx = withBridge();
+
+  const inside = {
+    nodes: [
+      { id: "order-lines", label: "Order lines", x: 0, y: 0 },
+      { id: "shipping", label: "Shipping", x: 300, y: 0 },
+    ],
+    edges: [{ id: "ships", from: "order-lines", to: "shipping", directed: true }],
+  };
+
+  /** The bridge names the level in its answer; that is how Claude learns the id. */
+  function canvasIdIn(text: string): string {
+    const found = /canvasId "([^"]+)"/.exec(text);
+    assert.ok(found, `expected a canvasId in: ${text}`);
+    return found[1] ?? "";
+  }
+
+  it("opens the inside on request, attaches it to the box, and puts the schema there", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next(); // hello
+
+    canvas.setCanvas(DIAGRAM);
+    const opened = await ctx.call("render_canvas", {
+      ...inside,
+      parent: { canvasId: "root", nodeId: "orders" },
+    });
+
+    assert.ok(!opened.isError);
+    assert.match(opened.text, /Opened a canvas inside "Orders" and drew there/);
+    const childId = canvasIdIn(opened.text);
+
+    // The box on the parent level now says it has an inside — in the bridge's
+    // record and on the user's screen, which is where the click will come from.
+    const parent = await ctx.call("get_canvas", { canvasId: "root" });
+    const box = parent.canvas().nodes.find((node) => node.id === "orders");
+    assert.equal(box?.childCanvasId, childId);
+    assert.equal(
+      parent.canvas().nodes.find((node) => node.id === "customers")?.childCanvasId,
+      undefined,
+      "only the box that was opened gets an inside",
+    );
+
+    // And the diagram really is in the new level, not on the parent.
+    const child = await ctx.call("get_canvas", { canvasId: childId });
+    assert.deepEqual(
+      child.canvas().nodes.map((node) => node.id),
+      ["order-lines", "shipping"],
+    );
+    assert.equal(parent.canvas().nodes.length, 2, "the parent level is left as it was");
+
+    canvas.close();
+  });
+
+  it("reuses the inside a box already has instead of stranding it", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    canvas.setCanvas(DIAGRAM);
+
+    const first = await ctx.call("render_canvas", {
+      ...inside,
+      parent: { canvasId: "root", nodeId: "customers" },
+    });
+    const again = await ctx.call("render_canvas", {
+      nodes: [{ id: "profiles", label: "Profiles", x: 0, y: 0 }],
+      parent: { canvasId: "root", nodeId: "customers" },
+    });
+
+    assert.match(again.text, /reusing the canvas it already had/);
+    assert.equal(canvasIdIn(again.text), canvasIdIn(first.text));
+
+    canvas.close();
+  });
+
+  it("says a render landed out of sight rather than claiming it appeared", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    canvas.setCanvas(DIAGRAM);
+
+    const opened = await ctx.call("render_canvas", {
+      ...inside,
+      parent: { canvasId: "root", nodeId: "orders" },
+    });
+    const redrawn = await ctx.call("render_canvas", {
+      nodes: [{ id: "order-lines", label: "Order lines", x: 40, y: 40 }],
+      canvasId: canvasIdIn(opened.text),
+    });
+
+    assert.ok(!redrawn.isError);
+    assert.match(redrawn.text, /not the level the user is looking at/);
+
+    canvas.close();
+  });
+
+  it("keeps staleness per level, so a baseVersion from one never passes on another", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    canvas.setCanvas(DIAGRAM);
+
+    const opened = await ctx.call("render_canvas", {
+      ...inside,
+      parent: { canvasId: "root", nodeId: "orders" },
+    });
+    const childId = canvasIdIn(opened.text);
+
+    const root = await ctx.call("get_canvas");
+    const rejected = await ctx.call("render_canvas", {
+      nodes: [{ id: "order-lines", label: "Order lines", x: 0, y: 0 }],
+      canvasId: childId,
+      baseVersion: root.baseVersion(),
+    });
+
+    assert.ok(rejected.isError);
+    assert.match(rejected.text, new RegExp(`canvas "${childId}" has changed`));
+
+    // The child's own baseVersion is the one that works.
+    const child = await ctx.call("get_canvas", { canvasId: childId });
+    const accepted = await ctx.call("render_canvas", {
+      nodes: [{ id: "order-lines", label: "Order lines", x: 0, y: 0 }],
+      canvasId: childId,
+      baseVersion: child.baseVersion(),
+    });
+    assert.ok(!accepted.isError, accepted.text);
+
+    canvas.close();
+  });
+
+  it("refuses a level or a box that does not exist, and names the levels that do", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    canvas.setCanvas(DIAGRAM);
+
+    const unknownRead = await ctx.call("get_canvas", { canvasId: "cnv_made_up" });
+    assert.ok(unknownRead.isError);
+    assert.match(unknownRead.text, /No canvas with id "cnv_made_up"\. Known canvases: root/);
+
+    const unknownDraw = await ctx.call("render_canvas", {
+      ...oneBox("a", 0, 0),
+      canvasId: "cnv_made_up",
+    });
+    assert.ok(unknownDraw.isError);
+    assert.match(unknownDraw.text, /Not drawn: No canvas with id "cnv_made_up"/);
+
+    const unknownBox = await ctx.call("render_canvas", {
+      ...oneBox("a", 0, 0),
+      parent: { canvasId: "root", nodeId: "ghost" },
+    });
+    assert.ok(unknownBox.isError);
+    assert.match(unknownBox.text, /has no node "ghost"/);
+
+    const both = await ctx.call("render_canvas", {
+      ...oneBox("a", 0, 0),
+      canvasId: "root",
+      parent: { canvasId: "root", nodeId: "orders" },
+    });
+    assert.ok(both.isError);
+    assert.match(both.text, /not both/);
+
+    canvas.close();
+  });
+
+  it("reads an empty inside as empty on purpose, not as a failure", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    canvas.setCanvas(DIAGRAM);
+
+    const opened = await ctx.call("render_canvas", {
+      nodes: [],
+      parent: { canvasId: "root", nodeId: "orders" },
+    });
+    const empty = await ctx.call("get_canvas", { canvasId: canvasIdIn(opened.text) });
+
+    assert.ok(!empty.isError);
+    assert.match(empty.text, /nothing has been drawn in it yet/);
+    assert.deepEqual(empty.canvas(), emptyCanvas());
 
     canvas.close();
   });

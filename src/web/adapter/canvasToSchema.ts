@@ -10,7 +10,7 @@ import {
   type Colour,
 } from "../../shared/schema.js";
 import { fromShapeId } from "./ids.js";
-import { hintOf, targetOf } from "./meta.js";
+import { childCanvasIdOf, hintOf, targetOf } from "./meta.js";
 import { DEFAULT_COLOUR } from "./schemaToCanvas.js";
 
 export interface CanvasReading {
@@ -44,6 +44,7 @@ export function canvasToSchema(editor: Editor): CanvasReading {
           id: fromShapeId(shape.id),
           label: textOf(editor, shape),
           ...colourOf(shape),
+          ...childOf(shape),
           hint: hintOf(shape),
           x: round(shape.x),
           y: round(shape.y),
@@ -125,6 +126,12 @@ function edgeOf(
     ...(label === "" ? {} : { label }),
     directed: arrow.props.arrowheadEnd !== "none" || arrow.props.arrowheadStart !== "none",
   };
+}
+
+/** Reported only when the box actually has an inside. */
+function childOf(shape: TLShape): { childCanvasId?: string } {
+  const childCanvasId = childCanvasIdOf(shape);
+  return childCanvasId === undefined ? {} : { childCanvasId };
 }
 
 /**

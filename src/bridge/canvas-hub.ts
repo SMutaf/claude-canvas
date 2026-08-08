@@ -10,7 +10,12 @@ import {
   type CanvasState,
 } from "../shared/messages.js";
 import { CANVAS_VERSION, type CanvasSchema } from "../shared/schema.js";
-import { CanvasStore, ROOT_CANVAS_ID, type CanvasRecord } from "./canvas-store.js";
+import {
+  CanvasStore,
+  ROOT_CANVAS_ID,
+  type CanvasParent,
+  type CanvasRecord,
+} from "./canvas-store.js";
 
 /** How often to ping each canvas; a socket that misses one round is dropped. */
 const HEARTBEAT_MS = 15_000;
@@ -22,6 +27,15 @@ const READ_TIMEOUT_MS = 2_000;
 export interface CanvasReading extends CanvasState {
   live: boolean;
   at: Date;
+}
+
+/** Where a render is going to land. */
+export interface RenderTarget {
+  canvasId: string;
+  /** The label of the box this canvas is the inside of, when it is one. */
+  insideOf?: string;
+  /** True when the box already had an inside and it was reused rather than opened. */
+  reused?: boolean;
 }
 
 /**
@@ -122,11 +136,17 @@ export class CanvasHub {
   }
 
   /**
-   * Pushes a diagram to every open canvas and records it against a level.
-   * Returns how many canvases it reached.
+   * Records a diagram against a level, and puts it on screen if that level is the
+   * one being viewed. Returns how many canvases it reached — zero when the render
+   * landed on a level nobody is looking at, which is not a failure: the diagram is
+   * there, waiting behind the box.
    */
   draw(schema: CanvasSchema, canvasId: string = this.viewing): number {
     this.canvases.record(canvasId, schema);
+    return canvasId === this.viewing ? this.broadcast(schema) : 0;
+  }
+
+  private broadcast(schema: CanvasSchema): number {
     let reached = 0;
     for (const socket of this.clients) {
       if (send(socket, { type: "draw", schema })) reached += 1;
@@ -142,7 +162,11 @@ export class CanvasHub {
    * snapshot as the current state. Returns undefined only when there is nothing
    * to fall back on either.
    */
-  async read(): Promise<CanvasReading | undefined> {
+  async read(canvasId: string = this.viewing): Promise<CanvasReading | undefined> {
+    // Only the level on screen can be read live; any other level is whatever the
+    // bridge last recorded, and is reported as not live.
+    if (canvasId !== this.viewing) return asReading(this.canvases.get(canvasId), false);
+
     const socket = this.firstOpenCanvas();
     if (!socket) return this.stale();
 
@@ -168,6 +192,108 @@ export class CanvasHub {
   /** The level the browser is looking at. */
   get viewingCanvasId(): string {
     return this.viewing;
+  }
+
+  /**
+   * Works out which level a render should land on, opening a child canvas when one
+   * is asked for.
+   *
+   * A child is opened lazily and at most once: if the node already has an inside,
+   * that same canvas is reused, so asking twice does not strand the first one and
+   * whatever the user put in it survives.
+   */
+  async targetFor(request: {
+    canvasId?: string;
+    parent?: CanvasParent;
+  }): Promise<RenderTarget | { error: string }> {
+    const { canvasId, parent } = request;
+
+    if (canvasId !== undefined && parent !== undefined) {
+      return {
+        error:
+          "Pass either canvasId (draw into a level that exists) or parent (open the inside of a " +
+          "box), not both — they say different things about where the diagram goes.",
+      };
+    }
+
+    if (canvasId !== undefined) {
+      if (!this.canvases.has(canvasId)) {
+        return { error: `No canvas with id "${canvasId}". ${this.knownCanvasesHint()}` };
+      }
+      return { canvasId };
+    }
+
+    if (parent === undefined) return { canvasId: this.viewing };
+
+    // Opening the inside of a box: the box has to exist, on a canvas that exists.
+    const parentState = await this.stateOf(parent.canvasId);
+    if (!parentState) {
+      return { error: `No canvas with id "${parent.canvasId}". ${this.knownCanvasesHint()}` };
+    }
+
+    const node = parentState.schema.nodes.find((candidate) => candidate.id === parent.nodeId);
+    if (!node) {
+      return {
+        error:
+          `Canvas "${parent.canvasId}" has no node "${parent.nodeId}". Call get_canvas and use ` +
+          "an id from the diagram it returns.",
+      };
+    }
+
+    if (node.childCanvasId && this.canvases.has(node.childCanvasId)) {
+      return { canvasId: node.childCanvasId, insideOf: node.label, reused: true };
+    }
+
+    const child = this.canvases.createChild(parent);
+    await this.attachChild(parent, parentState, child.canvasId);
+    return { canvasId: child.canvasId, insideOf: node.label, reused: false };
+  }
+
+  /**
+   * Writes the new child's id onto the parent's node, so the box is known to have
+   * an inside from then on — in the bridge's record, and on screen if that level is
+   * the one being viewed.
+   *
+   * Built on the state that was just read rather than on the stored record: if the
+   * user is looking at the parent and has moved things around, attaching must not
+   * hand them back an older diagram.
+   */
+  private async attachChild(
+    parent: CanvasParent,
+    parentState: CanvasState,
+    childCanvasId: string,
+  ): Promise<void> {
+    const updated: CanvasSchema = {
+      ...parentState.schema,
+      nodes: parentState.schema.nodes.map((node) =>
+        node.id === parent.nodeId ? { ...node, childCanvasId } : node,
+      ),
+    };
+
+    this.canvases.record(parent.canvasId, updated);
+    if (parent.canvasId === this.viewing) this.broadcast(updated);
+  }
+
+  /** The live state of a level if it is the one on screen, otherwise what we recorded. */
+  private async stateOf(canvasId: string): Promise<CanvasState | undefined> {
+    if (canvasId === this.viewing) {
+      const live = await this.read();
+      if (live) return live;
+    }
+    const record = this.canvases.get(canvasId);
+    return record ? { schema: record.schema, revision: record.revision, unsent: [] } : undefined;
+  }
+
+  /** For error messages: which levels exist, so a wrong id is recoverable. */
+  knownCanvases(): string {
+    return `Known canvases: ${this.canvases
+      .all()
+      .map((record) => record.canvasId)
+      .join(", ")}.`;
+  }
+
+  private knownCanvasesHint(): string {
+    return this.knownCanvases();
   }
 
   /** The last state recorded for a level, without asking the browser. */

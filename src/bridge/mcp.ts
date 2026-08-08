@@ -8,7 +8,7 @@ import {
   HINT_CONTRACT,
   type CanvasSchema,
 } from "../shared/schema.js";
-import type { CanvasHub, CanvasReading } from "./canvas-hub.js";
+import type { CanvasHub, CanvasReading, RenderTarget } from "./canvas-hub.js";
 import { SERVER_NAME } from "./mcp-config.js";
 import { VERSION } from "./product.js";
 
@@ -40,16 +40,40 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         HINT_CONTRACT,
         "Node ids are stable: keep them when you redraw, so the user's own edits",
         "and notes stay attached to the right boxes.",
+        "A diagram can have levels: a box with a `childCanvasId` has a canvas of its own that",
+        "the user can step into. With no argument this reads the level the user is looking at,",
+        "which is almost always what you want. Pass `canvasId` only to read a different level.",
       ].join(" "),
+      inputSchema: {
+        canvasId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Which level to read. Omit for the one the user is looking at. Use a " +
+              "`childCanvasId` from a box to read what is inside it without the user having to " +
+              "navigate there.",
+          ),
+      },
     },
-    async () => {
-      const reading = await hub.read();
+    async ({ canvasId }) => {
+      const reading = await hub.read(canvasId);
+      if (canvasId !== undefined && !hub.canvases.has(canvasId)) {
+        return {
+          isError: true,
+          content: [text(`No canvas with id "${canvasId}". ${hub.knownCanvases()}`)],
+        };
+      }
+
       if (!reading) {
         return payload(
           emptyCanvas(),
           undefined,
-          "No canvas has been open yet, so there is nothing to read — this is empty because " +
-            `the user has not opened ${canvasUrl}, not because the canvas failed to load.`,
+          canvasId === undefined
+            ? "No canvas has been open yet, so there is nothing to read — this is empty because " +
+                `the user has not opened ${canvasUrl}, not because the canvas failed to load.`
+            : `Canvas "${canvasId}" exists but nothing has been drawn in it yet. That is what a ` +
+                "box whose inside has not been filled in looks like.",
         );
       }
 
@@ -90,9 +114,34 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         "current canvas back to redo your change against.",
         "Use `directed: true` for flow arrows and `directed: false` for ERD-style relationships,",
         "putting cardinality such as \"bire-çok\" or \"1:N\" in the edge's `label`.",
+        "LEVELS: a box can have a canvas of its own. To draw what is INSIDE a box, pass",
+        "`parent: { canvasId, nodeId }` — the bridge opens a canvas behind that box, marks the box",
+        "as having an inside, and puts your diagram there. Do this when the user asks to open up or",
+        "expand a box, not on your own initiative, and draw the box's internals rather than",
+        "repeating its surroundings. To redraw a level that already exists, pass `canvasId`.",
+        "With neither, the diagram goes to the level the user is looking at.",
+        "Never invent a `childCanvasId` on a node yourself: the bridge assigns it.",
       ].join(" "),
       inputSchema: {
         ...canvasSchemaShape,
+        canvasId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Draw into a level that already exists. Omit to draw on the level the user is " +
+              "looking at. Cannot be combined with `parent`.",
+          ),
+        parent: z
+          .object({
+            canvasId: z.string().min(1).describe("The canvas the box is on."),
+            nodeId: z.string().min(1).describe("The box whose inside this diagram is."),
+          })
+          .optional()
+          .describe(
+            "Open the inside of a box and draw there. If that box already has an inside, it is " +
+              "reused rather than replaced, so nothing the user put in it is stranded.",
+          ),
         // Coerced because clients do send `"4"` for a number field, and failing
         // the whole render over a JSON type is a worse outcome than accepting it.
         baseVersion: z.coerce
@@ -107,21 +156,27 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
           ),
       },
     },
-    async ({ baseVersion, ...canvas }) => {
+    async ({ baseVersion, canvasId, parent, ...canvas }) => {
       const issues = canvasIntegrityIssues(canvas);
       if (issues.length > 0) {
         return { isError: true, content: [text(issues.join("\n"))] };
       }
 
+      const target = await hub.targetFor({ canvasId, parent });
+      if ("error" in target) {
+        return { isError: true, content: [text(`Not drawn: ${target.error}`)] };
+      }
+
+      // Staleness is per level: each canvas has its own contents and its own
+      // revision, so a reading of one says nothing about another.
       if (baseVersion !== undefined) {
-        const current = await hub.read();
-        const stale = current !== undefined && current.revision !== baseVersion;
-        if (stale) {
-          return staleRejection(current, baseVersion);
+        const current = await hub.read(target.canvasId);
+        if (current !== undefined && current.revision !== baseVersion) {
+          return staleRejection(current, baseVersion, target.canvasId);
         }
       }
 
-      const reached = hub.draw(canvas);
+      const reached = hub.draw(canvas, target.canvasId);
       const counts =
         `${canvas.nodes.length} nodes, ${canvas.edges.length} edges, ` +
         `${canvas.notes.length} notes`;
@@ -130,12 +185,7 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
       // would only spend tokens on something already on their screen.
       return {
         content: [
-          text(
-            reached > 0
-              ? `Sent to the canvas (${counts}).`
-              : `No canvas is open, so nothing is on screen yet (${counts}). ` +
-                `Tell the user to open ${canvasUrl} — it will appear as soon as they do.`,
-          ),
+          text(drawnMessage(target, counts, reached, canvasUrl, hub)),
         ],
       };
     },
@@ -145,19 +195,58 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
 }
 
 /**
+ * What to tell Claude after a render. A diagram that landed on a level nobody is
+ * looking at has not failed, so the wording has to distinguish "drawn somewhere
+ * else" from "drawn nowhere", or Claude will report the wrong thing to the user.
+ */
+function drawnMessage(
+  target: RenderTarget,
+  counts: string,
+  reached: number,
+  canvasUrl: string,
+  hub: CanvasHub,
+): string {
+  if (target.insideOf !== undefined) {
+    const opened = target.reused
+      ? `Drawn inside "${target.insideOf}", reusing the canvas it already had`
+      : `Opened a canvas inside "${target.insideOf}" and drew there`;
+    return (
+      `${opened} (${counts}). The box is now marked as having an inside; the user can click it ` +
+      `to step in. This is canvasId "${target.canvasId}" — pass it as \`canvasId\` to redraw ` +
+      `this level, or to \`get_canvas\` to read it.`
+    );
+  }
+
+  if (reached > 0) return `Sent to the canvas (${counts}).`;
+
+  if (hub.canvasCount === 0) {
+    return (
+      `No canvas is open, so nothing is on screen yet (${counts}). ` +
+      `Tell the user to open ${canvasUrl} — it will appear as soon as they do.`
+    );
+  }
+
+  return (
+    `Drawn into canvas "${target.canvasId}" (${counts}), which is not the level the user is ` +
+    `looking at, so nothing changed on their screen. Tell them where it is rather than saying ` +
+    `it appeared.`
+  );
+}
+
+/**
  * A rejected render hands back the current canvas, so the next attempt is an
  * edit of what is actually on screen rather than a second guess.
  */
-function staleRejection(current: CanvasReading, baseVersion: number) {
+function staleRejection(current: CanvasReading, baseVersion: number, canvasId: string) {
   return {
     isError: true,
     content: [
       text(
-        `Not drawn: the canvas has changed since you read it (you sent baseVersion ` +
-          `${baseVersion}, it is now ${current.revision}). baseVersion identifies the ` +
-          `canvas's contents, so a different value means the diagram is different — the user ` +
-          `has edited or moved something. Below is the canvas as it is now: apply your change ` +
-          `to THIS and render again with its baseVersion.`,
+        `Not drawn: canvas "${canvasId}" has changed since you read it (you sent baseVersion ` +
+          `${baseVersion}, it is now ${current.revision}). baseVersion identifies one level's ` +
+          `contents, so a different value means that diagram is different — the user has edited ` +
+          `or moved something. A baseVersion from another level will never match. Below is the ` +
+          `canvas as it is now: apply your change to THIS and render again with its baseVersion.`,
       ),
       text(stringify(current.schema, current.revision)),
     ],
