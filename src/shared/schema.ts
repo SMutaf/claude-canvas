@@ -73,6 +73,15 @@ export const nodeSchema = z.object({
   color: colourSchema
     .optional()
     .describe("Colour of the box and its label. Omit for the default (black)."),
+  childCanvasId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Set when this box has a canvas of its own that the user can step into. Assigned by the " +
+        "bridge, never invented: to give a box an inside, call `render_canvas` with `parent`. " +
+        "Absent means the box has no inside — which is the normal case, not missing data.",
+    ),
   hint: hintSchema.default({ paths: [], note: "" }).describe(HINT_CONTRACT),
   x: z.number().describe("Canvas x coordinate of the box's top-left corner."),
   y: z.number().describe("Canvas y coordinate of the box's top-left corner."),
@@ -157,7 +166,7 @@ export function canvasRevision(canvas: CanvasSchema): number {
   for (const node of [...canvas.nodes].sort(byId)) {
     parts.push(
       `n|${node.id}|${node.label}|${node.color ?? ""}|${node.x}|${node.y}` +
-        `|${node.hint.note}|${node.hint.paths.join(",")}`,
+        `|${node.hint.note}|${node.hint.paths.join(",")}|${node.childCanvasId ?? ""}`,
     );
   }
   for (const edge of [...canvas.edges].sort(byId)) {

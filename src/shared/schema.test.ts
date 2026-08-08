@@ -72,6 +72,47 @@ describe("canonical schema", () => {
   });
 });
 
+describe("childCanvasId, added for drill-down", () => {
+  it("leaves a v1 payload that predates it perfectly valid", () => {
+    const v1 = {
+      version: 1,
+      nodes: [{ id: "core", label: "core", hint: { paths: [], note: "" }, x: 0, y: 0 }],
+      edges: [{ id: "e", from: "core", to: "core", label: "bire-çok", directed: false }],
+      notes: [{ id: "n", text: "hmm", x: 0, y: 0 }],
+    };
+
+    const parsed = canvasSchema.parse(v1);
+    assert.equal(parsed.nodes[0]?.childCanvasId, undefined, "no inside is the normal case");
+    assert.deepEqual(canvasIntegrityIssues(parsed), []);
+  });
+
+  it("accepts a box that has an inside", () => {
+    const parsed = canvasSchema.parse({
+      nodes: [{ id: "core", label: "core", x: 0, y: 0, childCanvasId: "cnv_abc123" }],
+    });
+
+    assert.equal(parsed.nodes[0]?.childCanvasId, "cnv_abc123");
+  });
+
+  it("rejects an empty childCanvasId, which would mean neither yes nor no", () => {
+    assert.equal(
+      canvasSchema.safeParse({
+        nodes: [{ id: "core", label: "core", x: 0, y: 0, childCanvasId: "" }],
+      }).success,
+      false,
+    );
+  });
+
+  it("counts as part of the canvas, so giving a box an inside moves its revision", () => {
+    const without = canvasSchema.parse({ nodes: [{ id: "core", label: "core", x: 0, y: 0 }] });
+    const with_ = canvasSchema.parse({
+      nodes: [{ id: "core", label: "core", x: 0, y: 0, childCanvasId: "cnv_abc123" }],
+    });
+
+    assert.notEqual(canvasRevision(without), canvasRevision(with_));
+  });
+});
+
 describe("canvasRevision", () => {
   const base: CanvasSchema = {
     version: CANVAS_VERSION,

@@ -10,6 +10,7 @@ import {
   type CanvasState,
 } from "../shared/messages.js";
 import { CANVAS_VERSION, type CanvasSchema } from "../shared/schema.js";
+import { CanvasStore, ROOT_CANVAS_ID, type CanvasRecord } from "./canvas-store.js";
 
 /** How often to ping each canvas; a socket that misses one round is dropped. */
 const HEARTBEAT_MS = 15_000;
@@ -26,9 +27,9 @@ export interface CanvasReading extends CanvasState {
 /**
  * The live link between the bridge and the open canvas in the browser.
  *
- * The browser owns the canvas. The bridge keeps a last-known copy only so it has
- * something to say when no canvas is open, and it says so plainly when it falls
- * back to it.
+ * The browser owns whatever level is on screen. The bridge keeps a record of each
+ * level it has seen — see CanvasStore — only so it has something to say when no
+ * canvas is open, and it says so plainly when it falls back to that.
  *
  * One session, one project: every connected canvas sees the same diagram, and
  * there is no room concept.
@@ -43,17 +44,17 @@ export class CanvasHub {
   private readonly pendingReads = new Map<string, (state: CanvasState) => void>();
 
   /**
-   * The last diagram Claude asked for. Replayed to a canvas that connects
-   * afterwards, so opening the page after a `render_canvas` call still shows the
-   * diagram. This is a replay of one explicit render, not continuous sync.
+   * Every level the bridge knows about, and how they link together. One record per
+   * canvas, holding the last state seen of it — whether that came from Claude
+   * drawing, from a live read, or from the user pressing Send.
    */
-  private lastDrawn: CanvasSchema | undefined;
+  readonly canvases = new CanvasStore();
 
   /**
-   * The most recent canvas we saw, from a live read or from the user pressing
-   * Send. Only used when no canvas is open, and always labelled as stale.
+   * The level the browser is looking at. Until the canvas starts reporting this
+   * (D2), everything is the root.
    */
-  private lastKnown: CanvasReading | undefined;
+  private viewing = ROOT_CANVAS_ID;
 
   private wss: WebSocketServer | undefined;
   private heartbeat: NodeJS.Timeout | undefined;
@@ -71,7 +72,8 @@ export class CanvasHub {
       this.log("canvas connected");
 
       send(socket, { type: "hello", version: CANVAS_VERSION });
-      if (this.lastDrawn) send(socket, { type: "draw", schema: this.lastDrawn });
+      const known = this.canvases.get(this.viewing);
+      if (known && hasContent(known.schema)) send(socket, { type: "draw", schema: known.schema });
 
       const drop = () => {
         this.awaitingPong.delete(socket);
@@ -119,9 +121,12 @@ export class CanvasHub {
     return this.clients.size;
   }
 
-  /** Pushes a diagram to every open canvas. Returns how many it reached. */
-  draw(schema: CanvasSchema): number {
-    this.lastDrawn = schema;
+  /**
+   * Pushes a diagram to every open canvas and records it against a level.
+   * Returns how many canvases it reached.
+   */
+  draw(schema: CanvasSchema, canvasId: string = this.viewing): number {
+    this.canvases.record(canvasId, schema);
     let reached = 0;
     for (const socket of this.clients) {
       if (send(socket, { type: "draw", schema })) reached += 1;
@@ -160,24 +165,28 @@ export class CanvasHub {
     return this.remember(state, true);
   }
 
-  /** The last canvas we saw, without asking the browser. */
-  lastKnownCanvas(): CanvasReading | undefined {
-    return this.lastKnown;
+  /** The level the browser is looking at. */
+  get viewingCanvasId(): string {
+    return this.viewing;
+  }
+
+  /** The last state recorded for a level, without asking the browser. */
+  lastKnownCanvas(canvasId: string = this.viewing): CanvasReading | undefined {
+    return asReading(this.canvases.get(canvasId), false);
   }
 
   private remember(state: CanvasState, live: boolean): CanvasReading {
-    this.lastKnown = { ...state, live, at: new Date() };
-    return this.lastKnown;
+    const record = this.canvases.record(this.viewing, state.schema, state.revision);
+    return { ...state, live, at: record.at };
   }
 
   /**
-   * The remembered canvas, marked as no longer live. Handing back the stored
-   * reading as-is would keep whatever `live` flag it was recorded with, and a
-   * reading taken while the canvas was open would then be passed off as current
-   * long after the browser closed.
+   * The recorded state of the viewed level, marked as no longer live, so a reading
+   * taken while the canvas was open is never passed off as current after the
+   * browser has gone. Undefined when the level has nothing recorded worth offering.
    */
   private stale(): CanvasReading | undefined {
-    return this.lastKnown === undefined ? undefined : { ...this.lastKnown, live: false };
+    return asReading(this.canvases.get(this.viewing), false);
   }
 
   /** Only one canvas is asked, so two open tabs cannot answer with two revisions. */
@@ -219,6 +228,26 @@ export class CanvasHub {
   private log(what: string): void {
     console.log(`${what} (${this.clients.size} open)`);
   }
+}
+
+/**
+ * An empty canvas is not worth replaying to a browser that just opened, and not
+ * worth offering Claude as "the last state" either — it says nothing the empty
+ * default does not already say.
+ */
+function hasContent(schema: CanvasSchema): boolean {
+  return schema.nodes.length > 0 || schema.edges.length > 0 || schema.notes.length > 0;
+}
+
+function asReading(record: CanvasRecord | undefined, live: boolean): CanvasReading | undefined {
+  if (!record || !hasContent(record.schema)) return undefined;
+  return {
+    schema: record.schema,
+    revision: record.revision,
+    unsent: [],
+    live,
+    at: record.at,
+  };
 }
 
 function send(socket: WebSocket, message: BridgeToBrowser): boolean {

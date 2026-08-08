@@ -30,7 +30,7 @@
     "start": "node dist/bridge/cli.js",
     "dev": "tsx watch src/bridge/cli.ts",
     "test": "npm run test:core && npm run test:adapter",
-    "test:core": "node --import tsx --test src/shared/schema.test.ts src/bridge/mcp-config.test.ts src/bridge/bridge.test.ts bench/src/compare.test.ts bench/src/delta.test.ts",
+    "test:core": "node --import tsx --test src/shared/schema.test.ts src/bridge/mcp-config.test.ts src/bridge/canvas-store.test.ts src/bridge/bridge.test.ts bench/src/compare.test.ts bench/src/delta.test.ts",
     "test:adapter": "node --import tsx --test --test-force-exit src/web/adapter/adapter.test.ts",
     "bench": "node --import tsx bench/run.ts",
     "bench:session": "node --import tsx bench/session.ts",
