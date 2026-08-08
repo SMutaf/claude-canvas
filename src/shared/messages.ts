@@ -26,6 +26,29 @@ export const drawMessage = z.object({
   schema: canvasSchema,
 });
 
+/** One step of the path from the root canvas down to the level being viewed. */
+export const levelStep = z.object({
+  canvasId: z.string().min(1),
+  /** The box this level is the inside of; the root level has no box, so it is named. */
+  label: z.string(),
+});
+
+/**
+ * Bridge → browser: this is the level you are on, and this is what is on it.
+ *
+ * Deliberately not a `draw`. A draw adds Claude's diagram to the level already on
+ * screen and leaves the user's own shapes alone; a level is a change of place, so
+ * the canvas is cleared and replaced. The bridge is the authority on which level
+ * is current: the browser asks with `viewing` and waits for this to come back.
+ */
+export const levelMessage = z.object({
+  type: z.literal("level"),
+  canvasId: z.string().min(1),
+  schema: canvasSchema,
+  /** Root first, the level itself last — everything a breadcrumb needs. */
+  trail: z.array(levelStep),
+});
+
 /** Bridge → browser: what is on the canvas right now? Answered with `canvas`. */
 export const readMessage = z.object({
   type: z.literal("read"),
@@ -58,18 +81,37 @@ export const schemaMessage = z.object({
   ...canvasState,
 });
 
+/**
+ * Browser → bridge: the user stepped into a box, or back out of one.
+ *
+ * A request, not a statement of fact — the bridge records the level being left
+ * before it answers, so navigating away cannot lose what the user just moved.
+ */
+export const viewingMessage = z.object({
+  type: z.literal("viewing"),
+  canvasId: z.string().min(1),
+});
+
 export const bridgeToBrowser = z.discriminatedUnion("type", [
   helloMessage,
   drawMessage,
   readMessage,
+  levelMessage,
 ]);
-export const browserToBridge = z.discriminatedUnion("type", [canvasMessage, schemaMessage]);
+export const browserToBridge = z.discriminatedUnion("type", [
+  canvasMessage,
+  schemaMessage,
+  viewingMessage,
+]);
 
 export type HelloMessage = z.infer<typeof helloMessage>;
 export type DrawMessage = z.infer<typeof drawMessage>;
 export type ReadMessage = z.infer<typeof readMessage>;
+export type LevelStep = z.infer<typeof levelStep>;
+export type LevelMessage = z.infer<typeof levelMessage>;
 export type CanvasMessage = z.infer<typeof canvasMessage>;
 export type SchemaMessage = z.infer<typeof schemaMessage>;
+export type ViewingMessage = z.infer<typeof viewingMessage>;
 export type BridgeToBrowser = z.infer<typeof bridgeToBrowser>;
 export type BrowserToBridge = z.infer<typeof browserToBridge>;
 

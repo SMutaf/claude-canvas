@@ -3,7 +3,7 @@ import { createShapeId, toRichText, useValue, type Editor, type TLShape } from "
 
 import type { Hint } from "../shared/schema.js";
 import { fromShapeId } from "./adapter/ids.js";
-import { hintOf, nodeMeta, noteMeta, targetOf } from "./adapter/meta.js";
+import { childCanvasIdOf, hintOf, nodeMeta, noteMeta, targetOf } from "./adapter/meta.js";
 import { NODE_HEIGHT } from "./adapter/schemaToCanvas.js";
 
 interface Selection {
@@ -71,7 +71,9 @@ export function HintPanel({ editor }: { editor: Editor }) {
         editor.updateShape({
           id: selection.shape.id,
           type: selection.shape.type,
-          meta: nodeMeta(hint),
+          // Meta is replaced wholesale, so the box's inside has to be carried over
+          // deliberately: typing a hint must not cost the box its drill-down.
+          meta: nodeMeta(hint, childCanvasIdOf(selection.shape)),
         }),
       { history: "ignore" },
     );

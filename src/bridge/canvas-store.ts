@@ -17,6 +17,9 @@ import { canvasRevision, emptyCanvas, type CanvasSchema } from "../shared/schema
  */
 export const ROOT_CANVAS_ID = "root";
 
+/** What the top level is called in a breadcrumb; it is the one level with no box. */
+export const ROOT_LABEL = "Root";
+
 /** Where a canvas came from: the node, in the canvas, that you stepped into. */
 export interface CanvasParent {
   canvasId: string;

@@ -59,6 +59,104 @@ body {
   pointer-events: none;
 }
 
+/* Top centre, under the Send row: where you are in the diagram. */
+.crumbs {
+  position: absolute;
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 70vw;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
+  font-size: 12px;
+}
+
+.crumbs__up {
+  padding: 3px 9px;
+  border: 1px solid #d5d5d5;
+  border-radius: 999px;
+  background: #fafafa;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.crumbs__path {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.crumbs__step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.crumbs__sep {
+  color: #bbb;
+}
+
+.crumbs__step button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: #2f80ed;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.crumbs__here {
+  color: #333;
+  font-weight: 600;
+}
+
+/*
+ * Badges for boxes that have an inside. The layer itself is transparent to the
+ * pointer so the canvas underneath keeps working; only the badges take clicks.
+ */
+.markers {
+  position: absolute;
+  inset: 0;
+  z-index: 250;
+  pointer-events: none;
+}
+
+.marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 2px 8px;
+  border: 1px solid #2f80ed;
+  border-radius: 999px;
+  background: #fff;
+  color: #2f80ed;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+
+.marker:hover {
+  background: #2f80ed;
+  color: #fff;
+}
+
 /* Left edge, below tldraw's main menu. */
 .panel {
   position: absolute;

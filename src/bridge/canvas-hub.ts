@@ -8,11 +8,14 @@ import {
   WS_PATH,
   type BridgeToBrowser,
   type CanvasState,
+  type LevelMessage,
+  type LevelStep,
 } from "../shared/messages.js";
-import { CANVAS_VERSION, type CanvasSchema } from "../shared/schema.js";
+import { CANVAS_VERSION, emptyCanvas, type CanvasSchema } from "../shared/schema.js";
 import {
   CanvasStore,
   ROOT_CANVAS_ID,
+  ROOT_LABEL,
   type CanvasParent,
   type CanvasRecord,
 } from "./canvas-store.js";
@@ -86,8 +89,10 @@ export class CanvasHub {
       this.log("canvas connected");
 
       send(socket, { type: "hello", version: CANVAS_VERSION });
-      const known = this.canvases.get(this.viewing);
-      if (known && hasContent(known.schema)) send(socket, { type: "draw", schema: known.schema });
+      // Which level it is on comes first, and comes always: a canvas that does not
+      // know where it is cannot draw a breadcrumb, and an empty level is a place
+      // too. This also replays whatever is on that level to a tab opening late.
+      send(socket, this.levelOf(this.viewing));
 
       const drop = () => {
         this.awaitingPong.delete(socket);
@@ -143,13 +148,14 @@ export class CanvasHub {
    */
   draw(schema: CanvasSchema, canvasId: string = this.viewing): number {
     this.canvases.record(canvasId, schema);
-    return canvasId === this.viewing ? this.broadcast(schema) : 0;
+    return canvasId === this.viewing ? this.broadcast({ type: "draw", schema }) : 0;
   }
 
-  private broadcast(schema: CanvasSchema): number {
+  /** Returns how many canvases took the message, which is how "on screen" is known. */
+  private broadcast(message: BridgeToBrowser): number {
     let reached = 0;
     for (const socket of this.clients) {
-      if (send(socket, { type: "draw", schema })) reached += 1;
+      if (send(socket, message)) reached += 1;
     }
     return reached;
   }
@@ -192,6 +198,64 @@ export class CanvasHub {
   /** The level the browser is looking at. */
   get viewingCanvasId(): string {
     return this.viewing;
+  }
+
+  /**
+   * Moves the browser to another level, because the user stepped into a box or
+   * back out of one.
+   *
+   * The level being left is read first, so anything the user moved or added on it
+   * is recorded before the canvas is cleared for the new one — stepping away is
+   * never a way to lose work.
+   *
+   * An id the bridge does not know is refused, and the browser is told where it
+   * actually is instead: a canvas showing a level that does not exist would answer
+   * reads with contents belonging to nowhere.
+   */
+  private async enter(canvasId: string): Promise<void> {
+    if (canvasId === this.viewing) return;
+
+    if (!this.canvases.has(canvasId)) {
+      console.log(`ignoring a request to view unknown canvas "${canvasId}"`);
+      this.broadcast(this.levelOf(this.viewing));
+      return;
+    }
+
+    await this.read();
+    this.viewing = canvasId;
+    console.log(`canvas now viewing "${canvasId}"`);
+    this.broadcast(this.levelOf(canvasId));
+  }
+
+  /** A level and its contents, as the browser needs them to show it. */
+  private levelOf(canvasId: string): LevelMessage {
+    const record = this.canvases.get(canvasId);
+    return {
+      type: "level",
+      canvasId,
+      schema: record?.schema ?? emptyCanvas(),
+      trail: this.trailFor(canvasId),
+    };
+  }
+
+  /**
+   * The path from the root down to a level, labelled by the boxes it passes
+   * through. The labels are read from the parent diagrams rather than stored, so a
+   * box the user renames is renamed in the breadcrumb too.
+   */
+  trailFor(canvasId: string): LevelStep[] {
+    return this.canvases.trail(canvasId).map((record) => ({
+      canvasId: record.canvasId,
+      label: record.parent ? this.labelOf(record.parent) : ROOT_LABEL,
+    }));
+  }
+
+  private labelOf(parent: CanvasParent): string {
+    const node = this.canvases
+      .get(parent.canvasId)
+      ?.schema.nodes.find((candidate) => candidate.id === parent.nodeId);
+    const label = node?.label.trim();
+    return label !== undefined && label !== "" ? label : "Untitled box";
   }
 
   /**
@@ -271,7 +335,7 @@ export class CanvasHub {
     };
 
     this.canvases.record(parent.canvasId, updated);
-    if (parent.canvasId === this.viewing) this.broadcast(updated);
+    if (parent.canvasId === this.viewing) this.broadcast({ type: "draw", schema: updated });
   }
 
   /** The live state of a level if it is the one on screen, otherwise what we recorded. */
@@ -345,6 +409,14 @@ export class CanvasHub {
         console.log(
           `canvas sent by the user (${state.schema.nodes.length} nodes, ` +
             `${state.schema.edges.length} edges, ${state.schema.notes.length} notes)`,
+        );
+        break;
+      }
+      case "viewing": {
+        // Fire and forget: the browser is waiting for the level message, not for
+        // this handler, and a failed navigation must not take the socket with it.
+        void this.enter(parsed.data.canvasId).catch((error: unknown) =>
+          console.error(`could not enter a level: ${String(error)}`),
         );
         break;
       }

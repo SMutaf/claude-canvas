@@ -21,6 +21,17 @@ export const NODE_HEIGHT = 100;
 /** What a box looks like when the schema says nothing about colour. */
 export const DEFAULT_COLOUR = "black";
 
+export interface DrawOptions {
+  /**
+   * Clear the page completely first, the user's own shapes included.
+   *
+   * Only for a change of level. Those shapes belong to the level being left, which
+   * the bridge has already recorded, and carrying them into the next level would
+   * put the user's work somewhere it does not belong.
+   */
+  replaceEverything?: boolean;
+}
+
 /**
  * Draws a canonical schema onto the canvas: node → labelled rectangle,
  * edge → arrow (directed) or plain line (undirected) bound to both ends,
@@ -29,13 +40,17 @@ export const DEFAULT_COLOUR = "black";
  * The schema is authoritative: shapes the adapter previously drew are replaced,
  * while anything the user drew with the plain tldraw tools is left alone.
  */
-export function schemaToCanvas(schema: CanvasSchema, editor: Editor): void {
+export function schemaToCanvas(
+  schema: CanvasSchema,
+  editor: Editor,
+  { replaceEverything = false }: DrawOptions = {},
+): void {
   const nodesById = new Map(schema.nodes.map((node) => [node.id, node]));
 
   editor.run(() => {
     const previouslyDrawn = editor
       .getCurrentPageShapes()
-      .filter((shape) => kindOf(shape) !== undefined)
+      .filter((shape) => replaceEverything || kindOf(shape) !== undefined)
       .map((shape) => shape.id);
     if (previouslyDrawn.length > 0) editor.deleteShapes(previouslyDrawn);
 
@@ -59,6 +74,10 @@ export function schemaToCanvas(schema: CanvasSchema, editor: Editor): void {
     // A note grows taller once its text has been measured, which happens after
     // this frame. Fitting immediately would crop the note out of view.
     requestAnimationFrame(() => editor.zoomToFit({ animation: { duration: 0 } }));
+  } else if (replaceEverything) {
+    // An empty level with the old level's camera still on it would leave the user
+    // looking at nothing in particular, and drawing at odd coordinates.
+    editor.setCamera({ x: 0, y: 0, z: 1 });
   }
 }
 

@@ -195,6 +195,42 @@ describe("reading a canvas the user drew on", () => {
   });
 });
 
+describe("changing level", () => {
+  const inside: CanvasSchema = {
+    version: CANVAS_VERSION,
+    nodes: [{ id: "inner", label: "Inner", hint: { paths: [], note: "" }, x: 0, y: 0 }],
+    edges: [],
+    notes: [],
+  };
+
+  it("replaces everything, the user's own shapes included", () => {
+    const editor = newEditor();
+    schemaToCanvas(DIAGRAM, editor);
+    editor.createShape({ id: toShapeId("mine"), type: "geo", x: 5, y: 7 });
+
+    schemaToCanvas(inside, editor, { replaceEverything: true });
+
+    assert.deepEqual(canvasToSchema(editor).schema, inside);
+    assert.equal(
+      editor.getShape(toShapeId("mine")),
+      undefined,
+      "a shape drawn on the level being left does not follow the user into the next one",
+    );
+  });
+
+  it("leaves an empty level empty rather than half-cleared", () => {
+    const editor = newEditor();
+    schemaToCanvas(DIAGRAM, editor);
+    editor.createShape({ id: toShapeId("mine"), type: "geo", x: 5, y: 7 });
+
+    schemaToCanvas({ version: CANVAS_VERSION, nodes: [], edges: [], notes: [] }, editor, {
+      replaceEverything: true,
+    });
+
+    assert.deepEqual(editor.getCurrentPageShapes(), []);
+  });
+});
+
 describe("fields tldraw has no place for", () => {
   it("carries a hint through the canvas in shape meta", () => {
     const editor = newEditor();

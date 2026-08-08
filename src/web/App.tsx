@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { Tldraw, type Editor } from "tldraw";
 import "tldraw/tldraw.css";
 
-import type { CanvasState } from "../shared/messages.js";
+import type { CanvasState, LevelStep } from "../shared/messages.js";
 import { canvasRevision } from "../shared/schema.js";
 import { canvasToSchema } from "./adapter/canvasToSchema.js";
 import { schemaToCanvas } from "./adapter/schemaToCanvas.js";
 import { connectToBridge, type BridgeLink, type LinkStatus } from "./bridge-link.js";
 import { CUSTOMER_DB_EXAMPLE } from "./example.js";
 import { HintPanel } from "./HintPanel.js";
+import { Breadcrumb, LevelMarkers } from "./Levels.js";
 
 const STATUS_LABEL: Record<LinkStatus, string> = {
   connecting: "Connecting to Claude…",
@@ -29,12 +30,28 @@ export function App() {
   const [status, setStatus] = useState<LinkStatus>("connecting");
   const [sent, setSent] = useState(false);
   const [unsent, setUnsent] = useState<string[]>([]);
+  const [trail, setTrail] = useState<LevelStep[]>([]);
   const link = useRef<BridgeLink | null>(null);
+
+  // Which level is on screen, as a ref because the level handler below needs the
+  // current value and not the one captured when the socket was opened.
+  const viewing = useRef<string | null>(null);
 
   useEffect(() => {
     if (!editor) return;
     const connection = connectToBridge({
       onDraw: (schema) => schemaToCanvas(schema, editor),
+      onLevel: (level) => {
+        // Only a real change of place replaces the canvas. The same level arriving
+        // again — after a reconnect, or a refused navigation — must not wipe shapes
+        // the user has drawn since and not yet sent.
+        if (level.canvasId !== viewing.current) {
+          viewing.current = level.canvasId;
+          schemaToCanvas(level.schema, editor, { replaceEverything: true });
+        }
+        setTrail(level.trail);
+        setUnsent([]);
+      },
       onRead: () => readCanvas(editor),
       onStatus: setStatus,
     });
@@ -67,11 +84,18 @@ export function App() {
     setUnsent(state.unsent);
   }
 
+  function handleEnter(canvasId: string) {
+    link.current?.enter(canvasId);
+  }
+
   return (
     <div className="canvas">
       <Tldraw onMount={(mounted) => setEditor(mounted)} />
 
       {editor && <HintPanel editor={editor} />}
+      {editor && <LevelMarkers editor={editor} onEnter={handleEnter} />}
+
+      <Breadcrumb trail={trail} onEnter={handleEnter} />
 
       <div className="send">
         <button type="button" onClick={handleSend} disabled={status !== "open"}>
