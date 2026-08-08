@@ -12,11 +12,16 @@ import {
 
 import type { CanvasEdge, CanvasNode, CanvasNote, CanvasSchema } from "../../shared/schema.js";
 import { toShapeId } from "./ids.js";
+import { layOutLabel, MIN_HEIGHT, MIN_WIDTH } from "./label.js";
 import { edgeMeta, kindOf, nodeMeta, noteMeta } from "./meta.js";
 
-/** Boxes have no size in the canonical schema, so the adapter picks one. */
-export const NODE_WIDTH = 200;
-export const NODE_HEIGHT = 100;
+/**
+ * Boxes have no size in the canonical schema, so the adapter picks one — per box,
+ * from its label (see `layOutLabel`). These are the smallest it will pick, and
+ * what everything that has to guess at a box's size before it exists falls back to.
+ */
+export const NODE_WIDTH = MIN_WIDTH;
+export const NODE_HEIGHT = MIN_HEIGHT;
 
 /** What a box looks like when the schema says nothing about colour. */
 export const DEFAULT_COLOUR = "black";
@@ -100,6 +105,7 @@ export function schemaToCanvas(
 }
 
 function nodeShape(node: CanvasNode): TLShapePartial<TLGeoShape> {
+  const label = layOutLabel(node.label);
   return {
     id: toShapeId(node.id),
     type: "geo",
@@ -108,12 +114,14 @@ function nodeShape(node: CanvasNode): TLShapePartial<TLGeoShape> {
     meta: nodeMeta(node.hint, node.childCanvasId),
     props: {
       geo: "rectangle",
-      w: NODE_WIDTH,
-      h: NODE_HEIGHT,
+      w: label.width,
+      h: label.height,
       fill: "none",
       align: "middle",
       verticalAlign: "middle",
-      richText: toRichText(node.label),
+      // Broken into lines here rather than by tldraw, which would cut words in
+      // half to fit the box. `unwrapLabel` puts it back when the canvas is read.
+      richText: toRichText(label.text),
       // Set explicitly rather than left out, so removing a colour from the schema
       // actually returns the box to black instead of keeping the old one.
       color: node.color ?? DEFAULT_COLOUR,
@@ -186,5 +194,6 @@ function noteShape(note: CanvasNote): TLShapePartial<TLNoteShape> {
 
 function centerOf(node: CanvasNode | undefined) {
   if (!node) return { x: 0, y: 0 };
-  return { x: node.x + NODE_WIDTH / 2, y: node.y + NODE_HEIGHT / 2 };
+  const { width, height } = layOutLabel(node.label);
+  return { x: node.x + width / 2, y: node.y + height / 2 };
 }

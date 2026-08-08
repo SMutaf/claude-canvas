@@ -22,6 +22,7 @@ const { schemaToCanvas, NODE_HEIGHT } = await import("./schemaToCanvas.js");
 const { canvasToSchema } = await import("./canvasToSchema.js");
 const { toShapeId, fromShapeId } = await import("./ids.js");
 const { nodeMeta, noteMeta } = await import("./meta.js");
+const { layOutLabel } = await import("./label.js");
 
 /**
  * Editors are disposed and the window closed to free what we can between tests.
@@ -192,6 +193,56 @@ describe("reading a canvas the user drew on", () => {
 
     assert.equal(canvasToSchema(editor).schema.notes.length, 1);
     assert.deepEqual(canvasToSchema(editor).unsent, []);
+  });
+});
+
+describe("a box sized to its label", () => {
+  const longNames: CanvasSchema = {
+    version: CANVAS_VERSION,
+    nodes: [
+      {
+        id: "states",
+        label: "MUSIC_SPOTIFY_OAUTH_STATES",
+        hint: { paths: [], note: "" },
+        x: 0,
+        y: 0,
+      },
+      { id: "db", label: "db", hint: { paths: [], note: "" }, x: 600, y: 0 },
+    ],
+    edges: [],
+    notes: [],
+  };
+
+  it("comes back as the label that was drawn, line breaks and all undone", () => {
+    const editor = newEditor();
+    schemaToCanvas(longNames, editor);
+
+    assert.deepEqual(canvasToSchema(editor).schema, longNames);
+  });
+
+  it("is wider and taller than a short one, instead of one size for everything", () => {
+    const editor = newEditor();
+    schemaToCanvas(longNames, editor);
+
+    const box = (id: string) =>
+      editor.getShape(toShapeId(id)) as { props: { w: number; h: number } };
+
+    assert.ok(box("states").props.w > box("db").props.w);
+    assert.ok(box("states").props.h >= box("db").props.h);
+  });
+
+  it("holds the whole label, so tldraw never has to break a word to fit it", () => {
+    const editor = newEditor();
+    schemaToCanvas(longNames, editor);
+
+    const shape = editor.getShape(toShapeId("states")) as { props: { w: number } };
+    const longest = Math.max(
+      ...layOutLabel("MUSIC_SPOTIFY_OAUTH_STATES")
+        .text.split("\n")
+        .map((line) => line.length),
+    );
+
+    assert.ok(shape.props.w >= longest * 14, "the box fits its longest line");
   });
 });
 

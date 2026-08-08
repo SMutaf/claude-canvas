@@ -10,6 +10,7 @@ import {
   type Colour,
 } from "../../shared/schema.js";
 import { fromShapeId } from "./ids.js";
+import { unwrapLabel } from "./label.js";
 import { childCanvasIdOf, hintOf, targetOf } from "./meta.js";
 import { DEFAULT_COLOUR } from "./schemaToCanvas.js";
 
@@ -145,9 +146,14 @@ function colourOf(shape: TLShape): { color?: Colour } {
   return { color: parsed.data };
 }
 
-/** Shape labels are rich text on the canvas; the schema carries plain text. */
+/**
+ * Shape labels are rich text on the canvas; the schema carries plain text.
+ *
+ * The line breaks that made a long label readable are undone here, so what goes
+ * back to Claude is the label as it was written rather than as it was laid out.
+ */
 function textOf(editor: Editor, shape: TLShape): string {
-  return editor.getShapeUtil(shape).getText(shape)?.trim() ?? "";
+  return unwrapLabel(editor.getShapeUtil(shape).getText(shape)?.trim() ?? "");
 }
 
 /** Whole pixels keep the payload readable; sub-pixel precision means nothing here. */
