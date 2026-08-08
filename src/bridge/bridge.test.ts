@@ -609,6 +609,102 @@ describe("stepping in and out of levels", () => {
     canvas.close();
   });
 
+  it("files a Send under the level the user was looking at", async () => {
+    const { canvas, childId } = await withChild();
+
+    canvas.enter(childId);
+    await canvas.waitForLevel(childId);
+
+    const byHand = canvasSchema.parse({
+      nodes: [{ id: "order-lines", label: "Order lines", x: 5, y: 5 }],
+      notes: [{ id: "mine", text: "these are the columns", target: "order-lines", x: 0, y: 200 }],
+    });
+    canvas.pressSend(byHand);
+
+    const child = await waitFor(async () => {
+      const result = await ctx.call("get_canvas", { canvasId: childId });
+      return result.canvas().notes.length === 1 ? result : undefined;
+    });
+    assert.deepEqual(child.canvas(), byHand);
+
+    const root = await ctx.call("get_canvas", { canvasId: "root" });
+    assert.equal(root.canvas().nodes.length, 2, "the root did not take the child's diagram");
+    assert.deepEqual(root.canvas().notes, []);
+    assert.match(
+      root.text,
+      /looking at a different level, so nothing here can be changing/,
+      "a level nobody is on is reported as settled, not as a canvas that failed to answer",
+    );
+    assert.ok(!root.text.includes("no canvas is open"));
+
+    canvas.close();
+  });
+
+  it("keeps a canvas that has moved on out of the level it was asked about", async () => {
+    const { canvas, childId } = await withChild();
+
+    // The canvas is on the root as far as the bridge knows, but answers for the
+    // child — what a read caught mid-navigation looks like.
+    canvas.setCanvas({ nodes: [{ id: "order-lines", label: "Order lines", x: 11, y: 22 }] });
+    canvas.pretendShowing(childId);
+
+    const read = await ctx.call("get_canvas");
+
+    assert.match(read.text, /WARNING: no canvas is open/, "not passed off as a live root reading");
+    assert.equal(read.canvas().nodes.length, 2, "the root keeps the diagram it had");
+    assert.equal(
+      (await ctx.call("get_canvas", { canvasId: childId })).canvas().nodes[0]?.x,
+      11,
+      "and the answer is kept where it actually belongs",
+    );
+
+    canvas.pretendShowing("root");
+    canvas.close();
+  });
+
+  it("ignores a Send stamped with a level that does not exist", async () => {
+    const { canvas } = await withChild();
+
+    canvas.pressSend(canvasSchema.parse(oneBox("ghost-level", 0, 0)), "cnv_not_a_level");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    const root = await ctx.call("get_canvas", { canvasId: "root" });
+    assert.equal(root.canvas().nodes.length, 2, "nothing was filed under the root instead");
+
+    canvas.close();
+  });
+
+  it("goes more than one level deep, since levels are linked and not nested", async () => {
+    const { canvas, childId } = await withChild();
+
+    canvas.enter(childId);
+    await canvas.waitForLevel(childId);
+
+    const deeper = await ctx.call("render_canvas", {
+      nodes: [{ id: "column", label: "status column", x: 0, y: 0 }],
+      parent: { canvasId: childId, nodeId: "order-lines" },
+    });
+    const grandChildId = /canvasId "([^"]+)"/.exec(deeper.text)?.[1] ?? "";
+
+    canvas.enter(grandChildId);
+    const level = await canvas.waitForLevel(grandChildId);
+
+    assert.deepEqual(
+      level.trail.map((step) => step.label),
+      ["Root", "Orders", "Order lines"],
+    );
+    assert.match((await ctx.call("get_canvas")).text, /Root › Orders › Order lines/);
+
+    // And back out, one step at a time.
+    canvas.enter(childId);
+    await canvas.waitForLevel(childId);
+    canvas.enter("root");
+    await canvas.waitForLevel("root");
+    assert.equal(canvas.schema.nodes.length, 2);
+
+    canvas.close();
+  });
+
   it("refuses a level it does not know and re-states where the canvas actually is", async () => {
     const { canvas } = await withChild();
 
@@ -719,7 +815,11 @@ async function openCanvas(bridge: Bridge) {
     revision: 0,
     unsent: [] as string[],
     reads: 0,
-    level: undefined as { canvasId: string; trail: { canvasId: string; label: string }[] } | undefined,
+    level: undefined as
+      | { canvasId: string; trail: { canvasId: string; label: string }[] }
+      | undefined,
+    /** The level this canvas says it is on. Normally the level it was given. */
+    showing: undefined as string | undefined,
   };
 
   socket.on("message", (raw) => {
@@ -731,6 +831,7 @@ async function openCanvas(bridge: Bridge) {
     if (parsed.data.type === "level") {
       const { canvasId, trail, schema } = parsed.data;
       state.level = { canvasId, trail };
+      state.showing = canvasId;
       state.schema = schema;
       state.revision += 1;
       state.unsent = [];
@@ -746,6 +847,8 @@ async function openCanvas(bridge: Bridge) {
           schema: state.schema,
           revision: state.revision,
           unsent: state.unsent,
+          // Like the real canvas: every answer says which level it came from.
+          ...(state.showing === undefined ? {} : { canvasId: state.showing }),
         }),
       );
       return; // Plumbing, not something a test waits for.
@@ -795,11 +898,26 @@ async function openCanvas(bridge: Bridge) {
       state.unsent = unsent;
       state.revision += 1;
     },
-    pressSend(schema: CanvasSchema) {
-      state.schema = schema;
+    pressSend(schema: CanvasSchema, canvasId: string | undefined = state.showing) {
+      // A Send describes what this canvas is showing, so its own state moves with
+      // it — unless a test is deliberately sending a stamp from somewhere else.
+      if (canvasId === state.showing) state.schema = schema;
       socket.send(
-        JSON.stringify({ type: "schema", schema, revision: state.revision, unsent: [] }),
+        JSON.stringify({
+          type: "schema",
+          schema,
+          revision: state.revision,
+          unsent: [],
+          ...(canvasId === undefined ? {} : { canvasId }),
+        }),
       );
+    },
+    /**
+     * Makes the canvas claim it is on a different level than the bridge put it on,
+     * which is what a canvas that has moved on looks like from the bridge's side.
+     */
+    pretendShowing(canvasId: string | undefined) {
+      state.showing = canvasId;
     },
     async next(): Promise<BridgeToBrowser> {
       if (queue.length === 0) {

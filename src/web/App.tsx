@@ -52,7 +52,7 @@ export function App() {
         setTrail(level.trail);
         setUnsent([]);
       },
-      onRead: () => readCanvas(editor),
+      onRead: () => readCanvas(editor, viewing.current),
       onStatus: setStatus,
     });
     link.current = connection;
@@ -78,7 +78,7 @@ export function App() {
 
   function handleSend() {
     if (!editor) return;
-    const state = readCanvas(editor);
+    const state = readCanvas(editor, viewing.current);
     if (!link.current?.send(state)) return;
     setSent(true);
     setUnsent(state.unsent);
@@ -118,9 +118,16 @@ export function App() {
 
 /**
  * The canvas as it is now, stamped with a revision derived from that same
- * content, so the pair can never disagree with itself.
+ * content, so the pair can never disagree with itself, and with the level it was
+ * read from, so the bridge files it under the right one even if the two sides
+ * disagree for a moment about where the user is.
  */
-function readCanvas(editor: Editor): CanvasState {
+function readCanvas(editor: Editor, canvasId: string | null): CanvasState {
   const { schema, unsent } = canvasToSchema(editor);
-  return { schema, revision: canvasRevision(schema), unsent };
+  return {
+    schema,
+    revision: canvasRevision(schema),
+    unsent,
+    ...(canvasId === null ? {} : { canvasId }),
+  };
 }

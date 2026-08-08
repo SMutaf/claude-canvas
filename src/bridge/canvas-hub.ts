@@ -192,7 +192,20 @@ export class CanvasHub {
     const state = await answered;
     if (!state) return this.stale();
 
-    return this.remember(state, true);
+    // The canvas answers for the level it is showing, which is not necessarily the
+    // one asked about: the user can step into a box while the read is in flight.
+    // Filing that answer under the requested level would put one level's diagram
+    // inside another, so it is recorded where it actually belongs and the caller
+    // is told this is not a live reading of what it asked for.
+    if (state.canvasId !== undefined && state.canvasId !== canvasId) {
+      console.log(`canvas answered for "${state.canvasId}", not "${canvasId}"`);
+      if (this.canvases.has(state.canvasId)) {
+        this.canvases.record(state.canvasId, state.schema, state.revision);
+      }
+      return asReading(this.canvases.get(canvasId), false);
+    }
+
+    return this.remember(canvasId, state, true);
   }
 
   /** The level the browser is looking at. */
@@ -365,8 +378,8 @@ export class CanvasHub {
     return asReading(this.canvases.get(canvasId), false);
   }
 
-  private remember(state: CanvasState, live: boolean): CanvasReading {
-    const record = this.canvases.record(this.viewing, state.schema, state.revision);
+  private remember(canvasId: string, state: CanvasState, live: boolean): CanvasReading {
+    const record = this.canvases.record(canvasId, state.schema, state.revision);
     return { ...state, live, at: record.at };
   }
 
@@ -405,9 +418,15 @@ export class CanvasHub {
       }
       case "schema": {
         const { type: _type, ...state } = parsed.data;
-        this.remember(state, false);
+        // Send belongs to the level the user was looking at when they pressed it.
+        const canvasId = state.canvasId ?? this.viewing;
+        if (!this.canvases.has(canvasId)) {
+          console.log(`ignoring a canvas sent for unknown level "${canvasId}"`);
+          break;
+        }
+        this.remember(canvasId, state, false);
         console.log(
-          `canvas sent by the user (${state.schema.nodes.length} nodes, ` +
+          `canvas sent by the user on "${canvasId}" (${state.schema.nodes.length} nodes, ` +
             `${state.schema.edges.length} edges, ${state.schema.notes.length} notes)`,
         );
         break;

@@ -86,12 +86,21 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         `${reading.schema.nodes.length} nodes, ${reading.schema.edges.length} edges, ` +
         `${reading.schema.notes.length} notes`;
 
+      // A reading that is not live has two very different causes, and telling the
+      // user "no canvas is open" when their canvas is open on another level would
+      // send them looking for a problem that is not there.
+      const elsewhere = hub.canvasCount > 0 && level.canvasId !== hub.viewingCanvasId;
+
       const lead = reading.live
         ? `${whereItIs(level)} This is what is on it right now (${counts}).`
-        : `WARNING: no canvas is open, so this is the last state the bridge saw, ` +
-          `at ${reading.at.toLocaleTimeString()} (${counts}). It may not match what the ` +
-          `user is looking at. Ask them to open ${canvasUrl} before you rely on it. ` +
-          whereItIs(level);
+        : elsewhere
+          ? `${whereItIs(level)} The user is looking at a different level, so nothing here ` +
+            `can be changing under you: this is how they left it, at ` +
+            `${reading.at.toLocaleTimeString()} (${counts}).`
+          : `WARNING: no canvas is open, so this is the last state the bridge saw, ` +
+            `at ${reading.at.toLocaleTimeString()} (${counts}). It may not match what the ` +
+            `user is looking at. Ask them to open ${canvasUrl} before you rely on it. ` +
+            whereItIs(level);
 
       const notes =
         reading.unsent.length > 0

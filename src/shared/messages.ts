@@ -66,6 +66,15 @@ const canvasState = {
   revision: z.number().int().nonnegative(),
   /** What the canvas holds but the schema cannot express, phrased for a human. */
   unsent: z.array(z.string()).default([]),
+  /**
+   * The level this state belongs to. The canvas stamps every answer with where it
+   * came from, so a diagram cannot be filed under the wrong level when the two
+   * sides disagree for a moment about which one is on screen.
+   *
+   * Optional because a canvas that predates levels cannot say; the bridge then
+   * falls back to the level it believes is being viewed.
+   */
+  canvasId: z.string().min(1).optional(),
 };
 
 /** Browser → bridge: the answer to a `read`. */
@@ -115,11 +124,12 @@ export type ViewingMessage = z.infer<typeof viewingMessage>;
 export type BridgeToBrowser = z.infer<typeof bridgeToBrowser>;
 export type BrowserToBridge = z.infer<typeof browserToBridge>;
 
-/** A snapshot of the canvas plus the revision it was taken at. */
+/** A snapshot of one level of the canvas plus the revision it was taken at. */
 export interface CanvasState {
   schema: z.infer<typeof canvasSchema>;
   revision: number;
   unsent: string[];
+  canvasId?: string;
 }
 
 /** Websocket path the bridge listens on. */
