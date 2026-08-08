@@ -43,6 +43,8 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         "A diagram can have levels: a box with a `childCanvasId` has a canvas of its own that",
         "the user can step into. With no argument this reads the level the user is looking at,",
         "which is almost always what you want. Pass `canvasId` only to read a different level.",
+        "Every reading says which level it came from and where that level sits, so when the user",
+        "says \"this\" they mean the level named in the last reading — not the top of the diagram.",
       ].join(" "),
       inputSchema: {
         canvasId: z
@@ -65,6 +67,8 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         };
       }
 
+      const level = levelOf(hub, canvasId ?? hub.viewingCanvasId);
+
       if (!reading) {
         return payload(
           emptyCanvas(),
@@ -74,6 +78,7 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
                 `the user has not opened ${canvasUrl}, not because the canvas failed to load.`
             : `Canvas "${canvasId}" exists but nothing has been drawn in it yet. That is what a ` +
                 "box whose inside has not been filled in looks like.",
+          level,
         );
       }
 
@@ -82,17 +87,18 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         `${reading.schema.notes.length} notes`;
 
       const lead = reading.live
-        ? `This is the canvas as it is right now (${counts}).`
+        ? `${whereItIs(level)} This is what is on it right now (${counts}).`
         : `WARNING: no canvas is open, so this is the last state the bridge saw, ` +
           `at ${reading.at.toLocaleTimeString()} (${counts}). It may not match what the ` +
-          `user is looking at. Ask them to open ${canvasUrl} before you rely on it.`;
+          `user is looking at. Ask them to open ${canvasUrl} before you rely on it. ` +
+          whereItIs(level);
 
       const notes =
         reading.unsent.length > 0
           ? ` The canvas also holds things this schema cannot carry: ${reading.unsent.join("; ")}.`
           : "";
 
-      return payload(reading.schema, reading.revision, `${lead}${notes}`);
+      return payload(reading.schema, reading.revision, `${lead}${notes}`, level);
     },
   );
 
@@ -118,7 +124,9 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         "`parent: { canvasId, nodeId }` — the bridge opens a canvas behind that box, marks the box",
         "as having an inside, and puts your diagram there. Do this when the user asks to open up or",
         "expand a box, not on your own initiative, and draw the box's internals rather than",
-        "repeating its surroundings. To redraw a level that already exists, pass `canvasId`.",
+        "repeating its surroundings. Work out those internals from the box's `hint.paths` and the",
+        "code they point at, reading the files first — an inside invented from the label is worse",
+        "than no inside at all. To redraw a level that already exists, pass `canvasId`.",
         "With neither, the diagram goes to the level the user is looking at.",
         "Never invent a `childCanvasId` on a node yourself: the bridge assigns it.",
       ].join(" "),
@@ -172,7 +180,7 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
       if (baseVersion !== undefined) {
         const current = await hub.read(target.canvasId);
         if (current !== undefined && current.revision !== baseVersion) {
-          return staleRejection(current, baseVersion, target.canvasId);
+          return staleRejection(current, baseVersion, levelOf(hub, target.canvasId));
         }
       }
 
@@ -237,7 +245,8 @@ function drawnMessage(
  * A rejected render hands back the current canvas, so the next attempt is an
  * edit of what is actually on screen rather than a second guess.
  */
-function staleRejection(current: CanvasReading, baseVersion: number, canvasId: string) {
+function staleRejection(current: CanvasReading, baseVersion: number, level: Level) {
+  const canvasId = level.canvasId;
   return {
     isError: true,
     content: [
@@ -248,22 +257,56 @@ function staleRejection(current: CanvasReading, baseVersion: number, canvasId: s
           `or moved something. A baseVersion from another level will never match. Below is the ` +
           `canvas as it is now: apply your change to THIS and render again with its baseVersion.`,
       ),
-      text(stringify(current.schema, current.revision)),
+      text(stringify(current.schema, current.revision, level)),
     ],
   };
 }
 
+/** Which level a reading came from, and where that level sits in the diagram. */
+interface Level {
+  canvasId: string;
+  /** Root first, e.g. `["Root", "bridge"]`. One entry means the top level. */
+  path: string[];
+}
+
+function levelOf(hub: CanvasHub, canvasId: string): Level {
+  return { canvasId, path: hub.trailFor(canvasId).map((step) => step.label) };
+}
+
+/**
+ * A reading of a sub-canvas looks exactly like a reading of the whole diagram —
+ * both are plain v1 schemas — so the payload has to say which one it is. Without
+ * it, "add a box to this" after the user has stepped into something would land on
+ * the top level, wiping a diagram Claude never saw.
+ */
+function whereItIs(level: Level): string {
+  const inside = level.path[level.path.length - 1];
+  return level.path.length > 1
+    ? `This is the inside of "${inside}" (${level.path.join(" › ")}), canvasId ` +
+        `"${level.canvasId}".`
+    : "This is the top level of the diagram.";
+}
+
 /** Every canvas we hand back leads with the contract, then the schema itself. */
-function payload(canvas: CanvasSchema, revision: number | undefined, lead: string) {
+function payload(
+  canvas: CanvasSchema,
+  revision: number | undefined,
+  lead: string,
+  level: Level,
+) {
   return {
-    content: [text(`${lead} ${HINT_CONTRACT}`), text(stringify(canvas, revision))],
+    content: [text(`${lead} ${HINT_CONTRACT}`), text(stringify(canvas, revision, level))],
   };
 }
 
-function stringify(canvas: CanvasSchema, revision: number | undefined): string {
+function stringify(canvas: CanvasSchema, revision: number | undefined, level?: Level): string {
   // Explicit null rather than an absent key: "there is no revision to base a
   // render on" is information, and a missing field reads like an oversight.
-  return JSON.stringify({ baseVersion: revision ?? null, canvas }, null, 2);
+  return JSON.stringify(
+    { baseVersion: revision ?? null, ...(level ? { level } : {}), canvas },
+    null,
+    2,
+  );
 }
 
 function text(value: string) {

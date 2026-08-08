@@ -50,6 +50,7 @@ function withBridge() {
       const parsed = () =>
         JSON.parse(blocks[blocks.length - 1] ?? "") as {
           baseVersion: number | null;
+          level?: { canvasId: string; path: string[] };
           canvas: CanvasSchema;
         };
       return {
@@ -57,6 +58,7 @@ function withBridge() {
         isError: result.isError === true,
         canvas: () => parsed().canvas,
         baseVersion: () => parsed().baseVersion,
+        level: () => parsed().level,
       };
     },
     tools() {
@@ -189,7 +191,7 @@ describe("reading the live canvas", () => {
 
     canvas.setCanvas(oneBox("first", 10, 20));
     const first = await ctx.call("get_canvas");
-    assert.match(first.text, /the canvas as it is right now/);
+    assert.match(first.text, /what is on it right now/);
     assert.equal(first.canvas().nodes[0]?.id, "first");
     assert.equal(first.baseVersion(), canvas.revision);
 
@@ -526,6 +528,27 @@ describe("stepping in and out of levels", () => {
     canvas.close();
   });
 
+  it("says which level a reading came from, so \"this\" is never ambiguous", async () => {
+    const { canvas, childId } = await withChild();
+
+    const root = await ctx.call("get_canvas");
+    assert.match(root.text, /This is the top level of the diagram/);
+    assert.deepEqual(root.level(), { canvasId: "root", path: ["Root"] });
+
+    canvas.enter(childId);
+    await canvas.waitForLevel(childId);
+
+    const child = await ctx.call("get_canvas");
+    assert.match(child.text, /This is the inside of "Orders" \(Root › Orders\)/);
+    assert.deepEqual(child.level(), { canvasId: childId, path: ["Root", "Orders"] });
+
+    // Reading a level the user is not on names that level, not the one on screen.
+    const fromAbove = await ctx.call("get_canvas", { canvasId: "root" });
+    assert.equal(fromAbove.level()?.canvasId, "root");
+
+    canvas.close();
+  });
+
   it("makes that level the one Claude reads and draws on, with no argument", async () => {
     const { canvas, childId } = await withChild();
 
@@ -533,7 +556,7 @@ describe("stepping in and out of levels", () => {
     await canvas.waitForLevel(childId);
 
     const read = await ctx.call("get_canvas");
-    assert.match(read.text, /the canvas as it is right now/);
+    assert.match(read.text, /what is on it right now/);
     assert.deepEqual(
       read.canvas().nodes.map((node) => node.id),
       ["order-lines"],
