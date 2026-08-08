@@ -28,6 +28,11 @@ export interface DrawOptions {
    * Only for a change of level. Those shapes belong to the level being left, which
    * the bridge has already recorded, and carrying them into the next level would
    * put the user's work somewhere it does not belong.
+   *
+   * A change of level is also kept out of the undo history: stepping into a box is
+   * navigation, not an edit. Undoing it would pull the previous level's shapes into
+   * the level now on screen, and the next read would file them there — which is
+   * exactly how a child canvas ended up holding a copy of its own parent.
    */
   replaceEverything?: boolean;
 }
@@ -47,28 +52,41 @@ export function schemaToCanvas(
 ): void {
   const nodesById = new Map(schema.nodes.map((node) => [node.id, node]));
 
-  editor.run(() => {
-    const previouslyDrawn = editor
-      .getCurrentPageShapes()
-      .filter((shape) => replaceEverything || kindOf(shape) !== undefined)
-      .map((shape) => shape.id);
-    if (previouslyDrawn.length > 0) editor.deleteShapes(previouslyDrawn);
+  editor.run(
+    () => {
+      const previouslyDrawn = editor
+        .getCurrentPageShapes()
+        .filter((shape) => replaceEverything || kindOf(shape) !== undefined)
+        .map((shape) => shape.id);
+      if (previouslyDrawn.length > 0) editor.deleteShapes(previouslyDrawn);
 
-    // Nodes first: the arrows below bind to them.
-    editor.createShapes(schema.nodes.map(nodeShape));
-    editor.createShapes(
-      schema.edges
-        .filter((edge) => nodesById.has(edge.from) && nodesById.has(edge.to))
-        .map((edge) => edgeShape(edge, nodesById)),
-    );
-    editor.createShapes(schema.notes.map(noteShape));
+      // Nodes first: the arrows below bind to them.
+      editor.createShapes(schema.nodes.map(nodeShape));
+      editor.createShapes(
+        schema.edges
+          .filter((edge) => nodesById.has(edge.from) && nodesById.has(edge.to))
+          .map((edge) => edgeShape(edge, nodesById)),
+      );
+      editor.createShapes(schema.notes.map(noteShape));
 
-    editor.createBindings(
-      schema.edges
-        .filter((edge) => nodesById.has(edge.from) && nodesById.has(edge.to))
-        .flatMap(edgeBindings),
-    );
-  });
+      editor.createBindings(
+        schema.edges
+          .filter((edge) => nodesById.has(edge.from) && nodesById.has(edge.to))
+          .flatMap(edgeBindings),
+      );
+    },
+    // A change of level is navigation, not something to undo. Claude's ordinary
+    // renders stay undoable, because those the user may well want to take back.
+    replaceEverything ? { history: "ignore" } : {},
+  );
+
+  if (replaceEverything) {
+    // Undo must not reach across a level boundary either. Keeping the swap out of
+    // the history is not enough on its own: the marks already in the stack describe
+    // shapes that belong to the level just left, and undoing one would recreate
+    // them here, on a level they were never part of.
+    editor.clearHistory();
+  }
 
   if (schema.nodes.length > 0 || schema.notes.length > 0) {
     // A note grows taller once its text has been measured, which happens after

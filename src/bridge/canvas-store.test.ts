@@ -154,6 +154,58 @@ describe("a box with an inside being deleted", () => {
   });
 });
 
+describe("a box claiming its own canvas as its inside", () => {
+  it("is not stored, because stepping in would lead back to where you are", () => {
+    const store = new CanvasStore();
+    const child = store.createChild({ canvasId: ROOT_CANVAS_ID, nodeId: "core" });
+
+    // What a stray undo produced once: a level holding a copy of itself.
+    const recorded = store.record(
+      child.canvasId,
+      withInside(diagram("core", "web"), "core", child.canvasId),
+    );
+
+    assert.equal(recorded.schema.nodes.find((node) => node.id === "core")?.childCanvasId, undefined);
+    assert.deepEqual(
+      store.trail(child.canvasId).map((r) => r.canvasId),
+      [ROOT_CANVAS_ID, child.canvasId],
+      "and the trail still leads back to the root",
+    );
+  });
+
+  it("leaves the rest of the diagram, and the revision, describing what was kept", () => {
+    const store = new CanvasStore();
+    const child = store.createChild({ canvasId: ROOT_CANVAS_ID, nodeId: "core" });
+    const looping = withInside(diagram("core", "web"), "core", child.canvasId);
+
+    // The browser reported a revision for the schema it sent, loop included.
+    const recorded = store.record(child.canvasId, looping, 999);
+
+    assert.equal(recorded.schema.nodes.length, 2, "nothing else was dropped");
+    assert.equal(recorded.revision, canvasRevision(recorded.schema));
+    assert.notEqual(recorded.revision, 999, "a revision for a schema we did not keep is not kept");
+  });
+
+  it("does not disturb a real inside on another box", () => {
+    const store = new CanvasStore();
+    const child = store.createChild({ canvasId: ROOT_CANVAS_ID, nodeId: "core" });
+    const grandChild = store.createChild({ canvasId: child.canvasId, nodeId: "web" });
+
+    const recorded = store.record(
+      child.canvasId,
+      withInside(
+        withInside(diagram("core", "web"), "core", child.canvasId),
+        "web",
+        grandChild.canvasId,
+      ),
+    );
+
+    assert.equal(recorded.schema.nodes.find((n) => n.id === "core")?.childCanvasId, undefined);
+    assert.equal(recorded.schema.nodes.find((n) => n.id === "web")?.childCanvasId, grandChild.canvasId);
+    assert.equal(store.isReachable(grandChild.canvasId), true);
+  });
+});
+
 describe("canvas ids", () => {
   it("say nothing about where a canvas sits, so moving one would not rename it", () => {
     const store = new CanvasStore();

@@ -334,8 +334,13 @@ export class CanvasHub {
       };
     }
 
-    if (node.childCanvasId && this.canvases.has(node.childCanvasId)) {
-      return { canvasId: node.childCanvasId, insideOf: node.label, reused: true };
+    // A box claiming its own canvas as its inside is never reused: "drawing inside
+    // it" would mean drawing over the level the box is on, which would destroy the
+    // diagram the user is looking at. It gets a real inside instead.
+    const inside = node.childCanvasId === parent.canvasId ? undefined : node.childCanvasId;
+
+    if (inside && this.canvases.has(inside)) {
+      return { canvasId: inside, insideOf: node.label, reused: true };
     }
 
     const child = this.canvases.createChild(parent);
@@ -397,8 +402,17 @@ export class CanvasHub {
 
   private remember(canvasId: string, state: CanvasState, live: boolean): CanvasReading {
     const record = this.canvases.record(canvasId, state.schema, state.revision);
+
+    // What the store kept is the answer, not what arrived: it drops a box claiming
+    // the very canvas it sits on, and handing back the raw reading would put that
+    // loop in front of Claude anyway. If the canvas on screen sent it, it is drawn
+    // again without it, so the next read does not bring it straight back.
+    if (record.schema !== state.schema && canvasId === this.viewing) {
+      this.broadcast({ type: "draw", schema: record.schema });
+    }
+
     this.ensureViewable();
-    return { ...state, live, at: record.at };
+    return { ...state, schema: record.schema, revision: record.revision, live, at: record.at };
   }
 
   /**

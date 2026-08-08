@@ -218,6 +218,24 @@ describe("changing level", () => {
     );
   });
 
+  it("is not an edit, so undo cannot pull the level behind it into this one", () => {
+    const editor = newEditor();
+    schemaToCanvas(DIAGRAM, editor);
+    // The user moves something on this level before stepping into a box.
+    editor.updateShape({ id: toShapeId("auth"), type: "geo", x: 999 });
+
+    schemaToCanvas(inside, editor, { replaceEverything: true });
+    editor.undo();
+    editor.undo();
+
+    assert.deepEqual(
+      canvasToSchema(editor).schema,
+      inside,
+      "the level on screen is untouched by undo, and the previous level is not restored into it",
+    );
+    assert.equal(editor.getShape(toShapeId("auth")), undefined);
+  });
+
   it("leaves an empty level empty rather than half-cleared", () => {
     const editor = newEditor();
     schemaToCanvas(DIAGRAM, editor);

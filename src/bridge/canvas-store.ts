@@ -52,6 +52,30 @@ function mintCanvasId(): string {
   return `cnv_${randomBytes(6).toString("hex")}`;
 }
 
+/**
+ * Strips a box that claims the very canvas it sits on as its own inside.
+ *
+ * Stepping into it would lead back to where you already are, and the trail would
+ * loop. The bridge mints every childCanvasId, so it never produces one — but a
+ * canvas can arrive holding one anyway (a stray undo once copied a whole level
+ * into one of its own children), and a tree that stores it would be lying.
+ *
+ * Returns the schema unchanged when there is nothing to strip, so callers can tell
+ * whether anything happened.
+ */
+function withoutSelfReference(canvasId: string, schema: CanvasSchema): CanvasSchema {
+  if (!schema.nodes.some((node) => node.childCanvasId === canvasId)) return schema;
+
+  return {
+    ...schema,
+    nodes: schema.nodes.map((node) => {
+      if (node.childCanvasId !== canvasId) return node;
+      const { childCanvasId: _loop, ...withoutInside } = node;
+      return withoutInside;
+    }),
+  };
+}
+
 export class CanvasStore {
   private readonly canvases = new Map<string, CanvasRecord>();
 
@@ -89,10 +113,16 @@ export class CanvasStore {
    */
   record(canvasId: string, schema: CanvasSchema, revision?: number): CanvasRecord {
     const existing = this.canvases.get(canvasId);
+    const cleaned = withoutSelfReference(canvasId, schema);
+    if (cleaned !== schema) {
+      console.log(`dropped a box on "${canvasId}" claiming that canvas as its own inside`);
+    }
     const record: CanvasRecord = {
       canvasId,
-      schema,
-      revision: revision ?? canvasRevision(schema),
+      schema: cleaned,
+      // The revision the browser reported describes what it sent. If that had to be
+      // cleaned, the pair would no longer agree, so it is derived again here.
+      revision: cleaned === schema ? (revision ?? canvasRevision(schema)) : canvasRevision(cleaned),
       parent: existing?.parent ?? null,
       at: new Date(),
       ...(existing?.orphaned === true ? { orphaned: true } : {}),

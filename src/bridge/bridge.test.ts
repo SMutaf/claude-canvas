@@ -368,6 +368,54 @@ describe("a box with a canvas of its own", () => {
     canvas.close();
   });
 
+  it("never draws over a level because a box on it claims to contain it", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    canvas.setCanvas(DIAGRAM);
+
+    const opened = await ctx.call("render_canvas", {
+      ...inside,
+      parent: { canvasId: "root", nodeId: "orders" },
+    });
+    const childId = canvasIdIn(opened.text);
+
+    // The child arrives holding a box that points at the child itself.
+    canvas.enter(childId);
+    await canvas.waitForLevel(childId);
+    canvas.pressSend(
+      canvasSchema.parse({
+        nodes: [{ id: "order-lines", label: "Order lines", x: 0, y: 0, childCanvasId: childId }],
+      }),
+    );
+
+    const child = await waitFor(async () => {
+      const result = await ctx.call("get_canvas", { canvasId: childId });
+      return result.canvas().nodes.length === 1 ? result : undefined;
+    });
+    assert.equal(
+      child.canvas().nodes[0]?.childCanvasId,
+      undefined,
+      "the loop is not stored, so no box offers a way into the level it is already on",
+    );
+
+    // And asking to open that box gives it a canvas of its own rather than
+    // redrawing the level it sits on.
+    const reopened = await ctx.call("render_canvas", {
+      nodes: [{ id: "column", label: "status", x: 0, y: 0 }],
+      parent: { canvasId: childId, nodeId: "order-lines" },
+    });
+    assert.notEqual(canvasIdIn(reopened.text), childId);
+    assert.equal(
+      (await ctx.call("get_canvas", { canvasId: childId })).canvas().nodes[0]?.id,
+      "order-lines",
+      "the level itself was left alone",
+    );
+
+    canvas.enter("root");
+    await canvas.waitForLevel("root");
+    canvas.close();
+  });
+
   it("says a render landed out of sight rather than claiming it appeared", async () => {
     const canvas = await openCanvas(ctx.bridge);
     await canvas.next();
