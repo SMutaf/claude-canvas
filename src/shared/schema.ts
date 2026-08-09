@@ -33,6 +33,16 @@ export const ID_NOTE =
   "Stable id, reused verbatim on the canvas (the canvas shape id is this value prefixed with " +
   "\"shape:\"). Keep an existing id when you redraw something, so the user's edits stay attached to it.";
 
+/**
+ * Coordinates are the bridge's business now. They stay in the schema because the
+ * canvas has to report where things actually are, but nothing upstream needs to
+ * invent them: the arrangement is computed from the connections (see `layout`).
+ */
+export const PLACEMENT_NOTE =
+  "Canvas coordinate. LEAVE THIS OUT: the bridge arranges the diagram from its connections, " +
+  "and a position you invent will only be overwritten. It is filled in on the way back so you " +
+  "can see where things ended up.";
+
 /** Extra context the user can attach to a node. Empty is the normal case. */
 export const hintSchema = z.object({
   paths: z
@@ -85,8 +95,8 @@ export const nodeSchema = z.object({
         "whatever the user built in there.",
     ),
   hint: hintSchema.default({ paths: [], note: "" }).describe(HINT_CONTRACT),
-  x: z.number().describe("Canvas x coordinate of the box's top-left corner."),
-  y: z.number().describe("Canvas y coordinate of the box's top-left corner."),
+  x: z.number().default(0).describe(PLACEMENT_NOTE),
+  y: z.number().default(0).describe(PLACEMENT_NOTE),
 });
 
 /** A connection between two nodes. */
@@ -115,8 +125,8 @@ export const noteSchema = z.object({
     .string()
     .optional()
     .describe("Id of the node or edge this note is about. Omit for a free-floating note."),
-  x: z.number().describe("Canvas x coordinate of the note."),
-  y: z.number().describe("Canvas y coordinate of the note."),
+  x: z.number().default(0).describe(PLACEMENT_NOTE),
+  y: z.number().default(0).describe(PLACEMENT_NOTE),
 });
 
 /**

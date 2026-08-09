@@ -138,6 +138,81 @@ describe("the tools Claude sees", () => {
     assert.ok(text.includes(ctx.bridge.url), `expected the canvas URL in: ${text}`);
   });
 
+  it("arranges a diagram that arrives without any coordinates", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next(); // hello
+    await waitFor(async () => canvas.level);
+
+    await ctx.call("render_canvas", {
+      nodes: [
+        { id: "gateway", label: "gateway-service" },
+        { id: "auth", label: "auth-service" },
+        { id: "user", label: "user-service" },
+        { id: "db", label: "Veritabanı" },
+      ],
+      edges: [
+        { id: "g-a", from: "gateway", to: "auth", directed: true },
+        { id: "g-u", from: "gateway", to: "user", directed: true },
+        { id: "a-db", from: "auth", to: "db", directed: false },
+        { id: "u-db", from: "user", to: "db", directed: false },
+      ],
+    });
+
+    // The draw travels over the websocket, so wait for the canvas to have it.
+    const drawn = await waitFor(async () =>
+      canvas.schema.nodes.length === 4 ? canvas.schema.nodes : undefined,
+    );
+
+    // Not a pile at the origin, and nothing on top of anything else.
+    assert.equal(new Set(drawn.map((node) => `${node.x},${node.y}`)).size, 4);
+    for (const a of drawn) {
+      for (const b of drawn) {
+        if (a.id === b.id) continue;
+        assert.ok(
+          Math.abs(a.x - b.x) >= 200 || Math.abs(a.y - b.y) >= 100,
+          `${a.id} and ${b.id} are on top of each other`,
+        );
+      }
+    }
+
+    // And the flow reads downwards: what an arrow points at sits below its source.
+    const at = (id: string) => drawn.find((node) => node.id === id);
+    assert.ok((at("auth")?.y ?? 0) > (at("gateway")?.y ?? 0));
+    assert.ok((at("db")?.y ?? 0) > (at("auth")?.y ?? 0));
+
+    canvas.close();
+  });
+
+  it("ignores coordinates it is given, because the arrangement is the bridge's", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    await waitFor(async () => canvas.level);
+
+    await ctx.call("render_canvas", {
+      nodes: [
+        { id: "a", label: "A", x: 9000, y: 9000 },
+        { id: "b", label: "B", x: 9000, y: 9000 },
+      ],
+      edges: [{ id: "e", from: "a", to: "b", directed: true }],
+    });
+
+    const drawn = await waitFor(async () =>
+      canvas.schema.nodes.length === 2 ? canvas.schema.nodes : undefined,
+    );
+    for (const node of drawn) {
+      assert.notEqual(node.x, 9000, `${node.id} kept a position it should not have`);
+    }
+
+    canvas.close();
+  });
+
+  it("tells Claude not to send coordinates at all", async () => {
+    const render = (await ctx.tools()).tools.find((tool) => tool.name === "render_canvas");
+
+    assert.match(render?.description ?? "", /do not send `x`\/`y`/);
+    assert.match(JSON.stringify(render?.inputSchema), /LEAVE THIS OUT/);
+  });
+
   it("rejects a diagram whose edge points at a node that does not exist", async () => {
     const result = await ctx.call("render_canvas", {
       nodes: [{ id: "a", label: "A", x: 0, y: 0 }],
@@ -611,11 +686,15 @@ describe("stepping in and out of levels", () => {
     );
 
     const drawn = await ctx.call("render_canvas", {
-      nodes: [{ id: "order-lines", label: "Order lines", x: 60, y: 60 }],
+      nodes: [{ id: "order-lines", label: "Order lines" }],
+      edges: [],
       baseVersion: read.baseVersion(),
     });
     assert.match(drawn.text, /Sent to the canvas/);
-    assert.equal(canvas.schema.nodes[0]?.x, 60);
+    assert.deepEqual(
+      canvas.schema.nodes.map((node) => node.id),
+      ["order-lines"],
+    );
 
     // The root is untouched: a render aimed at the level in view stays there.
     const root = await ctx.call("get_canvas", { canvasId: "root" });

@@ -110,23 +110,52 @@ export function layOutGraph(
 }
 
 /**
- * The schema-facing half: a diagram in, the same diagram with its boxes placed.
+ * The schema-facing half: a diagram in, the same diagram with everything placed.
  *
  * Box sizes come from the labels, the same way the canvas will draw them, so the
- * gaps the engine leaves are the gaps that end up on screen. Notes are left where
- * they are — the adapter keeps those off the boxes when it draws.
+ * gaps the engine leaves are the gaps that end up on screen.
+ *
+ * Notes are put under the box they are about, or in a row beneath the diagram if
+ * they are about nothing in particular. Rough on purpose: the adapter nudges a
+ * note that lands on something when it draws, so this only has to be close.
  */
 export function layOutCanvas(schema: CanvasSchema, options: LayoutOptions = {}): CanvasSchema {
-  if (schema.nodes.length === 0) return schema;
+  if (schema.nodes.length === 0 && schema.notes.length === 0) return schema;
 
   const sized = schema.nodes.map((node) => ({ id: node.id, ...layOutLabel(node.label) }));
   const positions = layOutGraph(sized, schema.edges, options);
+  const sizeById = new Map(sized.map((node) => [node.id, node]));
 
-  return {
-    ...schema,
-    nodes: schema.nodes.map((node) => ({ ...node, ...(positions.get(node.id) ?? {}) })),
-  };
+  const nodes = schema.nodes.map((node) => ({ ...node, ...(positions.get(node.id) ?? {}) }));
+  const below = nodes.reduce(
+    (lowest, node) => Math.max(lowest, node.y + (sizeById.get(node.id)?.height ?? 0)),
+    0,
+  );
+
+  let loose = 0;
+  const notes = schema.notes.map((note) => {
+    const settled = options.keep?.get(note.id);
+    if (settled) return { ...note, ...settled };
+
+    const target = note.target === undefined ? undefined : positions.get(note.target);
+    if (target) {
+      const height = sizeById.get(note.target as string)?.height ?? 0;
+      return { ...note, x: target.x, y: target.y + height + NOTE_GAP };
+    }
+
+    const at = { x: loose * NOTE_STRIDE, y: below + NOTE_GAP };
+    loose += 1;
+    return { ...note, ...at };
+  });
+
+  return { ...schema, nodes, notes };
 }
+
+/** Room left between a note and whatever it is about. */
+const NOTE_GAP = 40;
+
+/** How far apart free-floating notes start out, before the adapter tidies them. */
+const NOTE_STRIDE = 240;
 
 /** Drops undefined values so they do not overwrite the defaults. */
 function clean(options: LayoutOptions): Partial<typeof DEFAULTS> {

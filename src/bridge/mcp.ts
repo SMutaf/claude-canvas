@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { layOutCanvas } from "../shared/layout.js";
 import {
   canvasIntegrityIssues,
   canvasSchemaShape,
@@ -133,6 +134,9 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         "current canvas back to redo your change against.",
         "Use `directed: true` for flow arrows and `directed: false` for ERD-style relationships,",
         "putting cardinality such as \"bire-çok\" or \"1:N\" in the edge's `label`.",
+        "LAYOUT: do not send `x`/`y`. The bridge arranges the diagram from its connections, so a",
+        "position you invent is overwritten. Shape the picture through `edges` — what points at",
+        "what is what decides the arrangement — and spend the tokens on labels and hints instead.",
         "LEVELS: a box can have a canvas of its own. To draw what is INSIDE a box, pass",
         "`parent: { canvasId, nodeId }` — the bridge opens a canvas behind that box, marks the box",
         "as having an inside, and puts your diagram there. Do this when the user asks to open up or",
@@ -199,7 +203,11 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         }
       }
 
-      const reached = hub.draw(canvas, target.canvasId);
+      // Where the boxes go is worked out here, from the connections, rather than
+      // guessed upstream — see `layOutCanvas`.
+      const arranged = layOutCanvas(canvas);
+
+      const reached = hub.draw(arranged, target.canvasId);
       const counts =
         `${canvas.nodes.length} nodes, ${canvas.edges.length} edges, ` +
         `${canvas.notes.length} notes`;

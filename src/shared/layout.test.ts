@@ -151,8 +151,30 @@ describe("laying out a canvas", () => {
       assert.ok(original);
       assert.deepEqual({ ...node, x: 0, y: 0 }, { ...original, x: 0, y: 0 });
     }
-    assert.deepEqual(laid.edges, diagram.edges);
-    assert.deepEqual(laid.notes, diagram.notes, "notes are the adapter's business");
+    assert.deepEqual(laid.edges, diagram.edges, "edges are not a layout concern");
+  });
+
+  it("puts a note under the box it is about", () => {
+    const withNote = canvasSchema.parse({
+      ...diagram,
+      notes: [{ id: "n", text: "about the gateway", target: "gateway" }],
+    });
+    const laid = layOutCanvas(withNote);
+
+    const gateway = laid.nodes.find((node) => node.id === "gateway");
+    const note = laid.notes[0];
+    assert.ok(gateway && note);
+    assert.equal(note.x, gateway.x, "lined up with the box");
+    assert.ok(note.y > gateway.y, "and below it");
+  });
+
+  it("puts a note about nothing in particular under the diagram", () => {
+    const laid = layOutCanvas(
+      canvasSchema.parse({ ...diagram, notes: [{ id: "n", text: "a stray thought" }] }),
+    );
+
+    const lowest = Math.max(...laid.nodes.map((node) => node.y));
+    assert.ok((laid.notes[0]?.y ?? 0) > lowest, "out of the way of the boxes");
   });
 
   it("takes the box's real size into account, not one size for all", () => {
