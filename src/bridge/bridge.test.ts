@@ -369,6 +369,114 @@ describe("a render built on a stale reading", () => {
   });
 });
 
+describe("adding to a diagram the user has arranged", () => {
+  const ctx = withBridge();
+
+  const twoBoxes = {
+    nodes: [
+      { id: "a", label: "A" },
+      { id: "b", label: "B" },
+    ],
+    edges: [{ id: "a-b", from: "a", to: "b", directed: true }],
+  };
+
+  /** A canvas showing two boxes, one of which the user has dragged somewhere. */
+  async function withMovedBox() {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next(); // hello
+    await waitFor(async () => canvas.level);
+
+    await ctx.call("render_canvas", twoBoxes);
+    await waitFor(async () => (canvas.schema.nodes.length === 2 ? true : undefined));
+
+    // The user drags A off to a corner of their own choosing.
+    canvas.setCanvas({
+      nodes: canvas.schema.nodes.map((node) =>
+        node.id === "a" ? { ...node, x: 1500, y: 900 } : node,
+      ),
+      edges: canvas.schema.edges,
+    });
+
+    return canvas;
+  }
+
+  it("leaves a box the user moved exactly where they put it", async () => {
+    const canvas = await withMovedBox();
+    const before = canvas.schema.nodes.find((node) => node.id === "b");
+
+    await ctx.call("render_canvas", {
+      nodes: [...twoBoxes.nodes, { id: "c", label: "C" }],
+      edges: [...twoBoxes.edges, { id: "b-c", from: "b", to: "c", directed: true }],
+    });
+
+    const drawn = await waitFor(async () =>
+      canvas.schema.nodes.length === 3 ? canvas.schema.nodes : undefined,
+    );
+    const at = (id: string) => drawn.find((node) => node.id === id);
+
+    assert.deepEqual({ x: at("a")?.x, y: at("a")?.y }, { x: 1500, y: 900 }, "the drag survived");
+    assert.deepEqual(
+      { x: at("b")?.x, y: at("b")?.y },
+      { x: before?.x, y: before?.y },
+      "and so did the box nobody touched",
+    );
+    assert.ok(at("c"), "the new box arrived");
+
+    canvas.close();
+  });
+
+  it("does not put the new box on top of one that was already there", async () => {
+    const canvas = await withMovedBox();
+
+    await ctx.call("render_canvas", {
+      nodes: [...twoBoxes.nodes, { id: "c", label: "C" }],
+      edges: [...twoBoxes.edges, { id: "b-c", from: "b", to: "c", directed: true }],
+    });
+
+    const drawn = await waitFor(async () =>
+      canvas.schema.nodes.length === 3 ? canvas.schema.nodes : undefined,
+    );
+
+    for (const a of drawn) {
+      for (const b of drawn) {
+        if (a.id === b.id) continue;
+        assert.ok(
+          Math.abs(a.x - b.x) >= 200 || Math.abs(a.y - b.y) >= 100,
+          `${a.id} and ${b.id} are on top of each other`,
+        );
+      }
+    }
+
+    canvas.close();
+  });
+
+  it("rearranges everything only when asked to tidy up", async () => {
+    const canvas = await withMovedBox();
+
+    await ctx.call("render_canvas", { ...twoBoxes, relayout: true });
+
+    const drawn = await waitFor(async () =>
+      canvas.schema.nodes.find((node) => node.id === "a")?.x !== 1500
+        ? canvas.schema.nodes
+        : undefined,
+    );
+
+    const a = drawn.find((node) => node.id === "a");
+    const b = drawn.find((node) => node.id === "b");
+    assert.ok(a && b);
+    assert.notEqual(a.x, 1500, "the tidy-up moved the box that had been dragged");
+    assert.ok(b.y > a.y, "and put the diagram back in order");
+
+    canvas.close();
+  });
+
+  it("says in the tool description that a tidy-up moves the user's boxes", async () => {
+    const render = (await ctx.tools()).tools.find((tool) => tool.name === "render_canvas");
+
+    assert.match(JSON.stringify(render?.inputSchema), /moves boxes they may have placed/);
+  });
+});
+
 describe("a box with a canvas of its own", () => {
   const ctx = withBridge();
 

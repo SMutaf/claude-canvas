@@ -92,22 +92,106 @@ export function layOutGraph(
 
   dagre.layout(graph);
 
+  /** What the engine proposed, in schema coordinates. */
+  const proposed = new Map<string, Position>();
   for (const node of nodes) {
-    const settled = keep?.get(node.id);
-    if (settled) {
-      positions.set(node.id, settled);
-      continue;
-    }
-
     const placed = graph.node(node.id) as { x?: number; y?: number } | undefined;
-    positions.set(node.id, {
+    proposed.set(node.id, {
       x: Math.round((placed?.x ?? 0) - node.width / 2),
       y: Math.round((placed?.y ?? 0) - node.height / 2),
     });
   }
 
+  if (!keep || keep.size === 0) return proposed;
+
+  // Some boxes are staying put, so the fresh arrangement is only a suggestion of
+  // where the new ones belong *relative* to the rest. Sliding the whole proposal
+  // over the boxes that are staying keeps that relationship, and then each new box
+  // is nudged out of anything it would have landed on.
+  const shift = alignment(nodes, proposed, keep);
+  const taken: Rect[] = [];
+  const sizeById = new Map(nodes.map((node) => [node.id, node]));
+
+  for (const node of nodes) {
+    const settled = keep.get(node.id);
+    if (settled) {
+      positions.set(node.id, settled);
+      taken.push({ ...settled, width: node.width, height: node.height });
+    }
+  }
+
+  for (const node of nodes) {
+    if (keep.has(node.id)) continue;
+
+    const suggested = proposed.get(node.id) ?? { x: 0, y: 0 };
+    const size = sizeById.get(node.id) as SizedNode;
+    const free = clearOf(
+      { x: suggested.x + shift.x, y: suggested.y + shift.y, width: size.width, height: size.height },
+      taken,
+    );
+
+    positions.set(node.id, { x: Math.round(free.x), y: Math.round(free.y) });
+    taken.push(free);
+  }
+
   return positions;
 }
+
+interface Rect extends Position {
+  width: number;
+  height: number;
+}
+
+/** How far the fresh arrangement has to move to sit over the boxes that are staying. */
+function alignment(
+  nodes: readonly SizedNode[],
+  proposed: ReadonlyMap<string, Position>,
+  keep: ReadonlyMap<string, Position>,
+): Position {
+  let dx = 0;
+  let dy = 0;
+  let counted = 0;
+
+  for (const node of nodes) {
+    const settled = keep.get(node.id);
+    const suggestion = proposed.get(node.id);
+    if (!settled || !suggestion) continue;
+    dx += settled.x - suggestion.x;
+    dy += settled.y - suggestion.y;
+    counted += 1;
+  }
+
+  return counted === 0 ? { x: 0, y: 0 } : { x: dx / counted, y: dy / counted };
+}
+
+/**
+ * Moves a box down until it is clear of everything already placed. Downwards
+ * because that is where a diagram has room to grow: sideways would push it into
+ * the next column of an arrangement that is otherwise settled.
+ */
+function clearOf(rect: Rect, taken: readonly Rect[]): Rect {
+  const placed = { ...rect };
+
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const hit = taken.find((other) => overlaps(placed, other));
+    if (!hit) break;
+    placed.y = hit.y + hit.height + PLACEMENT_GAP;
+  }
+
+  return placed;
+}
+
+function overlaps(a: Rect, b: Rect): boolean {
+  return (
+    a.x < b.x + b.width &&
+    b.x < a.x + a.width &&
+    a.y < b.y + b.height &&
+    b.y < a.y + a.height
+  );
+}
+
+/** Room left between a box that had to move and the one it moved away from. */
+const PLACEMENT_GAP = 60;
 
 /**
  * The schema-facing half: a diagram in, the same diagram with everything placed.

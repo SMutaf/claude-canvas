@@ -87,6 +87,57 @@ describe("laying out a graph", () => {
     assert.notDeepEqual(positions.get("a"), { x: 4242, y: -17 });
   });
 
+  it("adds a new box without moving the ones that are already placed", () => {
+    const keep = new Map([
+      ["a", { x: 0, y: 0 }],
+      ["b", { x: 0, y: 400 }],
+    ]);
+    const positions = layOutGraph(sized("a", "b", "new"), [edge("a", "b"), edge("b", "new")], {
+      keep,
+    });
+
+    assert.deepEqual(positions.get("a"), { x: 0, y: 0 });
+    assert.deepEqual(positions.get("b"), { x: 0, y: 400 });
+    assert.ok(positions.get("new"), "the new box was placed");
+  });
+
+  it("does not drop a new box on top of one that is staying", () => {
+    // Three boxes already spread down the page, and a new one joining them.
+    const keep = new Map([
+      ["a", { x: 0, y: 0 }],
+      ["b", { x: 0, y: 300 }],
+      ["c", { x: 0, y: 600 }],
+    ]);
+    const positions = layOutGraph(
+      sized("a", "b", "c", "new"),
+      [edge("a", "b"), edge("b", "c"), edge("a", "new")],
+      { keep },
+    );
+
+    const placed = positions.get("new");
+    assert.ok(placed);
+    for (const [id, at] of keep) {
+      assert.ok(!overlaps(placed, at), `the new box landed on ${id}`);
+    }
+  });
+
+  it("puts a new box near where it belongs, not out in the wilderness", () => {
+    const keep = new Map([
+      ["a", { x: 1000, y: 1000 }],
+      ["b", { x: 1000, y: 1400 }],
+    ]);
+    const positions = layOutGraph(sized("a", "b", "new"), [edge("a", "b"), edge("b", "new")], {
+      keep,
+    });
+
+    const placed = positions.get("new");
+    assert.ok(placed);
+    // The kept boxes are a thousand pixels from the origin; a fresh arrangement
+    // starts near it, so without aligning the two the new box would land there.
+    assert.ok(placed.y > 800, `too far from its neighbours: ${JSON.stringify(placed)}`);
+    assert.ok(Math.abs(placed.x - 1000) < 600, `too far sideways: ${JSON.stringify(placed)}`);
+  });
+
   it("ignores an edge pointing at a box that is not in the diagram", () => {
     const positions = layOutGraph(sized("a"), [edge("a", "ghost"), edge("a", "a")]);
 

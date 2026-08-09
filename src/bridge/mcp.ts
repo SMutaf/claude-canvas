@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { layOutCanvas } from "../shared/layout.js";
+import { layOutCanvas, type Position } from "../shared/layout.js";
 import {
   canvasIntegrityIssues,
   canvasSchemaShape,
@@ -169,6 +169,15 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
             "Open the inside of a box and draw there. If that box already has an inside, it is " +
               "reused rather than replaced, so nothing the user put in it is stranded.",
           ),
+        relayout: z
+          .boolean()
+          .optional()
+          .describe(
+            "Rearrange the whole level from scratch. Only when the user asks for it in so many " +
+              "words (\"tidy this up\", \"rearrange it\"): it moves boxes they may have placed " +
+              "by hand. Without it, boxes that are already on the level stay exactly where they " +
+              "are and only new ones are placed.",
+          ),
         // Coerced because clients do send `"4"` for a number field, and failing
         // the whole render over a JSON type is a worse outcome than accepting it.
         baseVersion: z.coerce
@@ -183,7 +192,7 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
           ),
       },
     },
-    async ({ baseVersion, canvasId, parent, ...canvas }) => {
+    async ({ baseVersion, canvasId, parent, relayout, ...canvas }) => {
       const issues = canvasIntegrityIssues(canvas);
       if (issues.length > 0) {
         return { isError: true, content: [text(issues.join("\n"))] };
@@ -194,18 +203,22 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         return { isError: true, content: [text(`Not drawn: ${target.error}`)] };
       }
 
+      const current = await hub.read(target.canvasId);
+
       // Staleness is per level: each canvas has its own contents and its own
       // revision, so a reading of one says nothing about another.
-      if (baseVersion !== undefined) {
-        const current = await hub.read(target.canvasId);
-        if (current !== undefined && current.revision !== baseVersion) {
-          return staleRejection(current, baseVersion, levelOf(hub, target.canvasId));
-        }
+      if (baseVersion !== undefined && current !== undefined && current.revision !== baseVersion) {
+        return staleRejection(current, baseVersion, levelOf(hub, target.canvasId));
       }
 
       // Where the boxes go is worked out here, from the connections, rather than
-      // guessed upstream — see `layOutCanvas`.
-      const arranged = layOutCanvas(canvas);
+      // guessed upstream — but only for boxes that have no place yet. A box the
+      // user has dragged somewhere keeps that spot until they ask for a tidy-up;
+      // rearranging their diagram behind their back would be worse than a
+      // crooked one.
+      const arranged = layOutCanvas(canvas, {
+        keep: relayout === true ? undefined : placesAlreadyTaken(current?.schema),
+      });
 
       const reached = hub.draw(arranged, target.canvasId);
       const counts =
@@ -283,6 +296,23 @@ function staleRejection(current: CanvasReading, baseVersion: number, level: Leve
       text(stringify(current.schema, current.revision, level)),
     ],
   };
+}
+
+/**
+ * Where the boxes on this level already are, by id.
+ *
+ * Everything on screen counts as placed, whether the user dragged it there or a
+ * layout put it there: from here on it is where that box lives, and only a
+ * tidy-up moves it. Boxes and notes alike, since both carry a position.
+ */
+function placesAlreadyTaken(schema: CanvasSchema | undefined): Map<string, Position> {
+  const taken = new Map<string, Position>();
+  if (!schema) return taken;
+
+  for (const node of schema.nodes) taken.set(node.id, { x: node.x, y: node.y });
+  for (const note of schema.notes) taken.set(note.id, { x: note.x, y: note.y });
+
+  return taken;
 }
 
 /** Which level a reading came from, and where that level sits in the diagram. */
