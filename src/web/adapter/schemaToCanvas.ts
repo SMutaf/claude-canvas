@@ -11,6 +11,7 @@ import {
 } from "tldraw";
 
 import type { CanvasEdge, CanvasNode, CanvasNote, CanvasSchema } from "../../shared/schema.js";
+import { edgeLabelPositions } from "./edge-labels.js";
 import { toShapeId } from "./ids.js";
 import { layOutLabel, MIN_HEIGHT, MIN_WIDTH } from "./label.js";
 import { edgeMeta, kindOf, nodeMeta, noteMeta } from "./meta.js";
@@ -56,6 +57,21 @@ export function schemaToCanvas(
   { replaceEverything = false }: DrawOptions = {},
 ): void {
   const nodesById = new Map(schema.nodes.map((node) => [node.id, node]));
+  const drawable = schema.edges.filter(
+    (edge) => nodesById.has(edge.from) && nodesById.has(edge.to),
+  );
+
+  // Worked out before anything is drawn, from the same sizes the boxes will have,
+  // so a label lands somewhere readable rather than on top of a box.
+  const labelPositions = edgeLabelPositions(
+    schema.nodes.map((node) => ({ id: node.id, x: node.x, y: node.y, ...layOutLabel(node.label) })),
+    drawable.map((edge) => ({
+      id: edge.id,
+      from: edge.from,
+      to: edge.to,
+      label: edge.label ?? "",
+    })),
+  );
 
   editor.run(
     () => {
@@ -68,17 +84,11 @@ export function schemaToCanvas(
       // Nodes first: the arrows below bind to them.
       editor.createShapes(schema.nodes.map(nodeShape));
       editor.createShapes(
-        schema.edges
-          .filter((edge) => nodesById.has(edge.from) && nodesById.has(edge.to))
-          .map((edge) => edgeShape(edge, nodesById)),
+        drawable.map((edge) => edgeShape(edge, nodesById, labelPositions.get(edge.id) ?? 0.5)),
       );
       editor.createShapes(schema.notes.map(noteShape));
 
-      editor.createBindings(
-        schema.edges
-          .filter((edge) => nodesById.has(edge.from) && nodesById.has(edge.to))
-          .flatMap(edgeBindings),
-      );
+      editor.createBindings(drawable.flatMap(edgeBindings));
     },
     // A change of level is navigation, not something to undo. Claude's ordinary
     // renders stay undoable, because those the user may well want to take back.
@@ -138,6 +148,7 @@ function nodeShape(node: CanvasNode): TLShapePartial<TLGeoShape> {
 function edgeShape(
   edge: CanvasEdge,
   nodesById: Map<string, CanvasNode>,
+  labelPosition: number,
 ): TLShapePartial<TLArrowShape> {
   return {
     id: toShapeId(edge.id),
@@ -147,6 +158,8 @@ function edgeShape(
     meta: edgeMeta(),
     props: {
       text: edge.label ?? "",
+      // Where along the arrow the label sits; see `edgeLabelPositions`.
+      labelPosition,
       arrowheadStart: "none",
       // Undirected means an ERD-style relationship: a plain line, no arrowhead.
       arrowheadEnd: edge.directed ? "arrow" : "none",

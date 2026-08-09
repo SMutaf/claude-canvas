@@ -70,8 +70,16 @@ export function layOutLabel(label: string): LabelLayout {
   return { text: lines.join("\n"), ...size(lines) };
 }
 
-/** Roughly how wide this text will render, in pixels. */
+/** Roughly how wide this text will render at the box label's size, in pixels. */
 function measure(text: string): number {
+  return textWidth(text, FONT_SIZE);
+}
+
+/**
+ * The same estimate at any size, for callers that draw text elsewhere — an
+ * arrow's label is set in a smaller face than a box's.
+ */
+export function textWidth(text: string, fontSize: number): number {
   let width = 0;
   for (const character of text) {
     const fraction = NARROW_CHARS.test(character)
@@ -79,7 +87,7 @@ function measure(text: string): number {
       : WIDE_CHARS.test(character)
         ? WIDE
         : AVERAGE;
-    width += fraction * FONT_SIZE;
+    width += fraction * fontSize;
   }
   return width;
 }
