@@ -11,9 +11,10 @@ import {
 } from "tldraw";
 
 import type { CanvasEdge, CanvasNode, CanvasNote, CanvasSchema } from "../../shared/schema.js";
-import { edgeLabelPositions } from "./edge-labels.js";
+import { edgeLabelPositions, edgeLabelRects } from "./edge-labels.js";
 import { toShapeId } from "./ids.js";
 import { layOutLabel, MIN_HEIGHT, MIN_WIDTH } from "./label.js";
+import { notePositions } from "./note-placement.js";
 import { edgeMeta, kindOf, nodeMeta, noteMeta } from "./meta.js";
 
 /**
@@ -63,14 +64,25 @@ export function schemaToCanvas(
 
   // Worked out before anything is drawn, from the same sizes the boxes will have,
   // so a label lands somewhere readable rather than on top of a box.
-  const labelPositions = edgeLabelPositions(
-    schema.nodes.map((node) => ({ id: node.id, x: node.x, y: node.y, ...layOutLabel(node.label) })),
-    drawable.map((edge) => ({
-      id: edge.id,
-      from: edge.from,
-      to: edge.to,
-      label: edge.label ?? "",
-    })),
+  const placedNodes = schema.nodes.map((node) => ({
+    id: node.id,
+    x: node.x,
+    y: node.y,
+    ...layOutLabel(node.label),
+  }));
+  const labelled = drawable.map((edge) => ({
+    id: edge.id,
+    from: edge.from,
+    to: edge.to,
+    label: edge.label ?? "",
+  }));
+  const labelPositions = edgeLabelPositions(placedNodes, labelled);
+
+  // Notes keep out of the way of the boxes and of the labels alike: a note can go
+  // anywhere, while a label is stuck on its own arrow, so the label goes first.
+  const notePlacements = notePositions(
+    [...placedNodes, ...edgeLabelRects(placedNodes, labelled, labelPositions)],
+    schema.notes,
   );
 
   editor.run(
@@ -86,7 +98,9 @@ export function schemaToCanvas(
       editor.createShapes(
         drawable.map((edge) => edgeShape(edge, nodesById, labelPositions.get(edge.id) ?? 0.5)),
       );
-      editor.createShapes(schema.notes.map(noteShape));
+      editor.createShapes(
+        schema.notes.map((note) => noteShape(note, notePlacements.get(note.id))),
+      );
 
       editor.createBindings(drawable.flatMap(edgeBindings));
     },
@@ -194,12 +208,16 @@ function arrowBinding(
   };
 }
 
-function noteShape(note: CanvasNote): TLShapePartial<TLNoteShape> {
+function noteShape(
+  note: CanvasNote,
+  at: { x: number; y: number } | undefined,
+): TLShapePartial<TLNoteShape> {
   return {
     id: toShapeId(note.id),
     type: "note",
-    x: note.x,
-    y: note.y,
+    // Where the note asked to be, unless that would have covered a box.
+    x: at?.x ?? note.x,
+    y: at?.y ?? note.y,
     meta: noteMeta(note.target),
     props: { richText: toRichText(note.text) },
   };

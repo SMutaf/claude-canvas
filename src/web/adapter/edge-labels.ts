@@ -1,3 +1,4 @@
+import { centredAt, overlapArea, type Point, type Rect } from "./geometry.js";
 import { textWidth } from "./label.js";
 
 /**
@@ -56,18 +57,6 @@ export interface LabelledEdge {
   from: string;
   to: string;
   label: string;
-}
-
-interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-interface Point {
-  x: number;
-  y: number;
 }
 
 /**
@@ -134,6 +123,31 @@ export function edgeLabelPositions(
   }
 
   return positions;
+}
+
+/**
+ * Where those labels end up on the page.
+ *
+ * Notes are placed after labels and have to keep out of their way — a note is
+ * free to go anywhere, a label can only slide along its own arrow, so the label
+ * has the stronger claim.
+ */
+export function edgeLabelRects(
+  nodes: PlacedNode[],
+  edges: LabelledEdge[],
+  positions: Map<string, number>,
+): Rect[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+
+  return edges.flatMap((edge) => {
+    const from = byId.get(edge.from);
+    const to = byId.get(edge.to);
+    const position = positions.get(edge.id);
+    if (!from || !to || from.id === to.id || position === undefined) return [];
+
+    const line = body(from, to);
+    return [centredAt(along(line, position), labelSize(edge.label, length(line[0], line[1])))];
+  });
 }
 
 /**
@@ -210,37 +224,21 @@ function crossingCost(rect: Rect, crossings: Point[]): number {
       width: 2 * CROSSING_RADIUS,
       height: 2 * CROSSING_RADIUS,
     };
-    cost += area(rect, near);
+    cost += overlapArea(rect, near);
   }
   return cost;
 }
 
 function overlap(rect: Rect, others: Rect[]): number {
   let total = 0;
-  for (const other of others) total += area(rect, other);
+  for (const other of others) total += overlapArea(rect, other);
   return total;
-}
-
-/** How much of these two rectangles is shared. */
-function area(a: Rect, b: Rect): number {
-  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
-  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
-  return width > 0 && height > 0 ? width * height : 0;
 }
 
 function along([start, end]: [Point, Point], position: number): Point {
   return {
     x: start.x + (end.x - start.x) * position,
     y: start.y + (end.y - start.y) * position,
-  };
-}
-
-function centredAt(point: Point, size: { width: number; height: number }): Rect {
-  return {
-    x: point.x - size.width / 2,
-    y: point.y - size.height / 2,
-    width: size.width,
-    height: size.height,
   };
 }
 

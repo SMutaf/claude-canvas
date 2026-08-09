@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { edgeLabelPositions, type LabelledEdge, type PlacedNode } from "./edge-labels.js";
+import {
+  edgeLabelPositions,
+  edgeLabelRects,
+  type LabelledEdge,
+  type PlacedNode,
+} from "./edge-labels.js";
 
 function node(id: string, x: number, y: number): PlacedNode {
   return { id, x, y, width: 200, height: 100 };
@@ -82,6 +87,19 @@ describe("where an arrow's label goes", () => {
       [...edgeLabelPositions(nodes, edges)],
       [...edgeLabelPositions(nodes, edges)],
     );
+  });
+
+  it("reports where the labels ended up, so notes can keep out of their way", () => {
+    const nodes = [node("a", 0, 0), node("b", 800, 0)];
+    const edges = [edge("e", "a", "b", "calls")];
+    const rects = edgeLabelRects(nodes, edges, edgeLabelPositions(nodes, edges));
+
+    assert.equal(rects.length, 1);
+    const [rect] = rects;
+    assert.ok(rect);
+    // Centred on the line between the two boxes, which run along y = 0..100.
+    assert.ok(rect.x > 200 && rect.x + rect.width < 800, `off the line: ${JSON.stringify(rect)}`);
+    assert.ok(rect.y < 50 && rect.y + rect.height > 50);
   });
 
   it("leaves an edge pointing at a box that is not there alone", () => {
