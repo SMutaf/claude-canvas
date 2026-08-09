@@ -144,6 +144,28 @@ describe("laying out a graph", () => {
     assert.deepEqual([...positions.keys()], ["a"], "no box was invented for the ghost");
   });
 
+  it("leaves more room between ranks when the arrows carry labels", () => {
+    const nodes = sized("a", "b");
+    const bare = layOutGraph(nodes, [edge("a", "b")]);
+    const labelled = layOutGraph(nodes, [{ ...edge("a", "b"), label: "bire-çok — USER_ID" }]);
+
+    const gap = (positions: Map<string, { x: number; y: number }>) =>
+      (positions.get("b")?.y ?? 0) - (positions.get("a")?.y ?? 0);
+
+    assert.ok(gap(labelled) > gap(bare), "a label needs somewhere to sit");
+  });
+
+  it("lays out a large diagram quickly, even though it comes out wide", () => {
+    const nodes = sized(...Array.from({ length: 200 }, (_, index) => `n${index}`));
+    const edges = nodes.slice(1).map((node, index) => edge(`n${Math.floor(index / 3)}`, node.id));
+
+    const started = Date.now();
+    const positions = layOutGraph(nodes, edges);
+
+    assert.equal(positions.size, 200);
+    assert.ok(Date.now() - started < 5000, "layout should not take seconds");
+  });
+
   it("gives the same diagram the same layout every time", () => {
     const nodes = sized("a", "b", "c", "d");
     const edges = [edge("a", "b"), edge("a", "c"), edge("b", "d")];

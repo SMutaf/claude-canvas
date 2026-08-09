@@ -470,6 +470,32 @@ describe("adding to a diagram the user has arranged", () => {
     canvas.close();
   });
 
+  it("says a level is too crowded to read, rather than drawing a wall", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    await waitFor(async () => canvas.level);
+
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      id: `n${index}`,
+      label: `service-${index}`,
+    }));
+    const crowded = await ctx.call("render_canvas", {
+      nodes: many,
+      edges: many.slice(1).map((node, index) => ({
+        id: `e${index}`,
+        from: "n0",
+        to: node.id,
+        directed: true,
+      })),
+      relayout: true,
+    });
+
+    assert.match(crowded.text, /30 boxes, which is more than fits on a screen/);
+    assert.match(crowded.text, /an inside of their own with `parent`/);
+
+    canvas.close();
+  });
+
   it("says in the tool description that a tidy-up moves the user's boxes", async () => {
     const render = (await ctx.tools()).tools.find((tool) => tool.name === "render_canvas");
 

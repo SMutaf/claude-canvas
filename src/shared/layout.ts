@@ -52,13 +52,29 @@ export interface SizedNode {
 export interface GraphEdge {
   from: string;
   to: string;
+  /** Only its presence matters here: a labelled arrow needs room to be read. */
+  label?: string;
 }
 
+/**
+ * Top to bottom, always.
+ *
+ * Turning the diagram sideways for wide graphs was tempting and rejected: it
+ * would mean a diagram that changes orientation when a box is added, and the
+ * gain is illusory anyway — a fan of thirty siblings is thirty boxes across in
+ * one direction or thirty down in the other.
+ */
 const DEFAULTS = {
   direction: "TB" as LayoutDirection,
-  rankGap: 140,
+  rankGap: 120,
   nodeGap: 90,
 };
+
+/**
+ * Extra room between ranks when the arrows carry labels, which sit in the middle
+ * of the arrow. Without it a two-line label fills the gap it is sitting in.
+ */
+const LABELLED_RANK_GAP = 180;
 
 /**
  * The engine-facing half: sizes and connections in, a position per node out.
@@ -74,7 +90,12 @@ export function layOutGraph(
   const positions = new Map<string, Position>();
   if (nodes.length === 0) return positions;
 
-  const { direction, rankGap, nodeGap } = { ...DEFAULTS, ...clean(options) };
+  const labelled = edges.some((edge) => (edge.label ?? "").trim() !== "");
+  const { direction, rankGap, nodeGap } = {
+    ...DEFAULTS,
+    ...(labelled ? { rankGap: LABELLED_RANK_GAP } : {}),
+    ...clean(options),
+  };
   const keep = options.keep;
 
   const graph = new dagre.graphlib.Graph({ multigraph: true });

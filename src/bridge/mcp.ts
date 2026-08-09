@@ -137,6 +137,11 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         "LAYOUT: do not send `x`/`y`. The bridge arranges the diagram from its connections, so a",
         "position you invent is overwritten. Shape the picture through `edges` — what points at",
         "what is what decides the arrangement — and spend the tokens on labels and hints instead.",
+        "Boxes already on the level keep exactly where they are, wherever the user dragged them;",
+        "only new ones are placed. Pass `relayout: true` to rearrange the whole level, and only",
+        "when the user asks for a tidy-up.",
+        "Keep a level to a couple of dozen boxes: more than that cannot be read on one screen, and",
+        "the answer is another level rather than a bigger picture.",
         "LEVELS: a box can have a canvas of its own. To draw what is INSIDE a box, pass",
         "`parent: { canvasId, nodeId }` — the bridge opens a canvas behind that box, marks the box",
         "as having an inside, and puts your diagram there. Do this when the user asks to open up or",
@@ -229,13 +234,34 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
       // would only spend tokens on something already on their screen.
       return {
         content: [
-          text(drawnMessage(target, counts, reached, canvasUrl, hub)),
+          text(
+            drawnMessage(target, counts, reached, canvasUrl, hub) + crowding(arranged.nodes.length),
+          ),
         ],
       };
     },
   );
 
   return server;
+}
+
+/** Past this many boxes a level stops fitting on a screen, whatever the layout. */
+const CROWDED = 25;
+
+/**
+ * A layered layout puts everything on one rank side by side, so a level of forty
+ * boxes comes out tens of thousands of pixels wide however it is arranged. No
+ * setting fixes that — splitting the level does, and levels are what this product
+ * has instead of an unreadable wall.
+ */
+function crowding(nodes: number): string {
+  if (nodes <= CROWDED) return "";
+
+  return (
+    ` This level now has ${nodes} boxes, which is more than fits on a screen at a readable size. ` +
+    "Consider giving the busiest boxes an inside of their own with `parent`, and leaving this " +
+    "level as the overview."
+  );
 }
 
 /**
