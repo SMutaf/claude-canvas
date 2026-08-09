@@ -1,5 +1,5 @@
 import { centredAt, overlapArea, type Point, type Rect } from "./geometry.js";
-import { textWidth } from "./label.js";
+import { textWidth } from "../../shared/label.js";
 
 /**
  * Where along each arrow its label should sit.

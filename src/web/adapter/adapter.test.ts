@@ -22,7 +22,7 @@ const { schemaToCanvas, NODE_HEIGHT } = await import("./schemaToCanvas.js");
 const { canvasToSchema } = await import("./canvasToSchema.js");
 const { toShapeId, fromShapeId } = await import("./ids.js");
 const { nodeMeta, noteMeta } = await import("./meta.js");
-const { layOutLabel } = await import("./label.js");
+const { layOutLabel } = await import("../../shared/label.js");
 
 /**
  * Editors are disposed and the window closed to free what we can between tests.

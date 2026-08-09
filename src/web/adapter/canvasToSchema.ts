@@ -10,7 +10,7 @@ import {
   type Colour,
 } from "../../shared/schema.js";
 import { fromShapeId } from "./ids.js";
-import { unwrapLabel } from "./label.js";
+import { unwrapLabel } from "../../shared/label.js";
 import { childCanvasIdOf, hintOf, targetOf } from "./meta.js";
 import { DEFAULT_COLOUR } from "./schemaToCanvas.js";
 

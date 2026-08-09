@@ -13,7 +13,7 @@ import {
 import type { CanvasEdge, CanvasNode, CanvasNote, CanvasSchema } from "../../shared/schema.js";
 import { edgeLabelPositions, edgeLabelRects } from "./edge-labels.js";
 import { toShapeId } from "./ids.js";
-import { layOutLabel, MIN_HEIGHT, MIN_WIDTH } from "./label.js";
+import { layOutLabel, MIN_HEIGHT, MIN_WIDTH } from "../../shared/label.js";
 import { notePositions } from "./note-placement.js";
 import { edgeMeta, kindOf, nodeMeta, noteMeta } from "./meta.js";
 

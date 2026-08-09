@@ -1,5 +1,5 @@
 import { centreOf, overlapArea, type Rect } from "./geometry.js";
-import { textWidth } from "./label.js";
+import { textWidth } from "../../shared/label.js";
 
 /**
  * Keeps a note from sitting on top of a box.
