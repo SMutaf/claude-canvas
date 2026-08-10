@@ -9,6 +9,7 @@ import {
   HINT_CONTRACT,
   type CanvasSchema,
 } from "../shared/schema.js";
+import { indexCanvases, type CanvasIndex } from "./canvas-index.js";
 import type { CanvasHub, CanvasReading, RenderTarget } from "./canvas-hub.js";
 import { SERVER_NAME } from "./mcp-config.js";
 import { VERSION } from "./product.js";
@@ -46,6 +47,12 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         "which is almost always what you want. Pass `canvasId` only to read a different level.",
         "Every reading says which level it came from and where that level sits, so when the user",
         "says \"this\" they mean the level named in the last reading — not the top of the diagram.",
+        "ALL LEVELS: every reading also carries `levels`, a map of the whole diagram — each level's",
+        "`canvasId`, which box it is inside, and the names of the boxes on it. That is structural",
+        "awareness, not contents: to see what is actually on another level, call this again with",
+        "its `canvasId`. Use it before you answer anything about the diagram as a whole, and",
+        "whenever a level you have not read might be the one the user means. A level you have",
+        "never read may have been edited without you: `levels` is how you find out it is there.",
       ].join(" "),
       inputSchema: {
         canvasId: z
@@ -70,6 +77,11 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
 
       const level = levelOf(hub, canvasId ?? hub.viewingCanvasId);
 
+      // The map of the whole diagram, on every reading. A level Claude has not
+      // read is invisible otherwise, and the user does not announce that they
+      // stepped into a box and changed something before asking about it.
+      const index = indexCanvases(hub.canvases.all());
+
       if (!reading) {
         return payload(
           emptyCanvas(),
@@ -80,6 +92,7 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
             : `Canvas "${canvasId}" exists but nothing has been drawn in it yet. That is what a ` +
                 "box whose inside has not been filled in looks like.",
           level,
+          index,
         );
       }
 
@@ -112,7 +125,13 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
           ? ` The canvas also holds things this schema cannot carry: ${reading.unsent.join("; ")}.`
           : "";
 
-      return payload(reading.schema, reading.revision, `${lead}${notes}${detached}`, level);
+      return payload(
+        reading.schema,
+        reading.revision,
+        `${lead}${notes}${detached}${elsewhereLevels(index.levels.length)}`,
+        level,
+        index,
+      );
     },
   );
 
@@ -341,6 +360,23 @@ function placesAlreadyTaken(schema: CanvasSchema | undefined): Map<string, Posit
   return taken;
 }
 
+/**
+ * A line pointing at the rest of the diagram, when there is a rest.
+ *
+ * The index is in the payload either way, but a payload is easy to skim past.
+ * The blind spot this closes is precisely one of not looking, so it is worth
+ * saying in words that other levels exist and may have moved on.
+ */
+function elsewhereLevels(count: number): string {
+  if (count <= 1) return "";
+
+  return (
+    ` The diagram has ${count} levels in all; \`levels\` below maps them, with the boxes on ` +
+    "each by name. The user may have changed one you have not read — call `get_canvas` with " +
+    "its `canvasId` before saying anything about what is on it."
+  );
+}
+
 /** Which level a reading came from, and where that level sits in the diagram. */
 interface Level {
   canvasId: string;
@@ -372,17 +408,34 @@ function payload(
   revision: number | undefined,
   lead: string,
   level: Level,
+  index?: CanvasIndex,
 ) {
   return {
-    content: [text(`${lead} ${HINT_CONTRACT}`), text(stringify(canvas, revision, level))],
+    content: [
+      text(`${lead} ${HINT_CONTRACT}`),
+      text(stringify(canvas, revision, level, index)),
+    ],
   };
 }
 
-function stringify(canvas: CanvasSchema, revision: number | undefined, level?: Level): string {
+function stringify(
+  canvas: CanvasSchema,
+  revision: number | undefined,
+  level?: Level,
+  index?: CanvasIndex,
+): string {
   // Explicit null rather than an absent key: "there is no revision to base a
   // render on" is information, and a missing field reads like an oversight.
+  //
+  // `levels` comes before `canvas` so the shape of the whole diagram is read
+  // before its contents: knowing a level exists changes what you do with this one.
   return JSON.stringify(
-    { baseVersion: revision ?? null, ...(level ? { level } : {}), canvas },
+    {
+      baseVersion: revision ?? null,
+      ...(level ? { level } : {}),
+      ...(index ? { levels: index.levels, ...(index.omitted ? { omitted: index.omitted } : {}) } : {}),
+      canvas,
+    },
     null,
     2,
   );

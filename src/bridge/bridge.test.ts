@@ -51,6 +51,14 @@ function withBridge() {
         JSON.parse(blocks[blocks.length - 1] ?? "") as {
           baseVersion: number | null;
           level?: { canvasId: string; path: string[] };
+          levels?: {
+            canvasId: string;
+            parent: { canvasId: string; nodeId: string } | null;
+            nodes: number;
+            labels: string[];
+            more?: number;
+          }[];
+          omitted?: number;
           canvas: CanvasSchema;
         };
       return {
@@ -59,6 +67,8 @@ function withBridge() {
         canvas: () => parsed().canvas,
         baseVersion: () => parsed().baseVersion,
         level: () => parsed().level,
+        levels: () => parsed().levels ?? [],
+        omitted: () => parsed().omitted,
       };
     },
     tools() {
@@ -500,6 +510,124 @@ describe("adding to a diagram the user has arranged", () => {
     const render = (await ctx.tools()).tools.find((tool) => tool.name === "render_canvas");
 
     assert.match(JSON.stringify(render?.inputSchema), /moves boxes they may have placed/);
+  });
+});
+
+describe("the map of every level, on every reading", () => {
+  const ctx = withBridge();
+
+  it("lists the one level there is, and says nothing about others", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next(); // hello
+    await waitFor(async () => canvas.level);
+    canvas.setCanvas(DIAGRAM);
+
+    const read = await ctx.call("get_canvas");
+
+    assert.deepEqual(read.levels(), [
+      { canvasId: "root", parent: null, nodes: 2, labels: ["Customers", "Orders"] },
+    ]);
+    assert.ok(!read.text.includes("levels in all"), "one level is not a tree worth mentioning");
+
+    canvas.close();
+  });
+
+  it("shows a level Claude has never read, with what is on it", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    await waitFor(async () => canvas.level);
+    canvas.setCanvas(DIAGRAM);
+
+    const opened = await ctx.call("render_canvas", {
+      nodes: [
+        { id: "lines", label: "Order lines" },
+        { id: "shipping", label: "Shipping" },
+      ],
+      edges: [{ id: "s", from: "lines", to: "shipping", directed: true }],
+      parent: { canvasId: "root", nodeId: "orders" },
+    });
+    const childId = /canvasId "([^"]+)"/.exec(opened.text)?.[1] ?? "";
+
+    // Read the ROOT. The child is not what is being read, and it still shows up.
+    const read = await ctx.call("get_canvas", { canvasId: "root" });
+    const child = read.levels().find((level) => level.canvasId === childId);
+
+    assert.ok(child, `the child level is missing from ${JSON.stringify(read.levels())}`);
+    assert.deepEqual(child.parent, { canvasId: "root", nodeId: "orders" });
+    assert.deepEqual(child.labels, ["Order lines", "Shipping"]);
+    assert.equal(child.nodes, 2);
+
+    canvas.close();
+  });
+
+  it("carries names, not contents, so it stays cheap", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    await waitFor(async () => canvas.level);
+
+    await ctx.call("render_canvas", {
+      nodes: [
+        {
+          id: "auth",
+          label: "Auth",
+          hint: { paths: ["src/secret-path"], note: "a long remark nobody needs in an index" },
+        },
+      ],
+      edges: [],
+    });
+
+    const read = await ctx.call("get_canvas");
+    const index = JSON.stringify(read.levels());
+
+    assert.ok(index.includes("Auth"), "the label is the point");
+    assert.ok(!index.includes("src/secret-path"), "hints do not travel");
+    assert.ok(!index.includes("nobody needs"), "notes do not travel");
+
+    canvas.close();
+  });
+
+  it("points at the rest of the diagram in words, not just in the payload", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    await waitFor(async () => canvas.level);
+    canvas.setCanvas(DIAGRAM);
+
+    await ctx.call("render_canvas", {
+      nodes: [{ id: "lines", label: "Order lines" }],
+      edges: [],
+      parent: { canvasId: "root", nodeId: "orders" },
+    });
+
+    const read = await ctx.call("get_canvas", { canvasId: "root" });
+
+    assert.match(read.text, /diagram has 2 levels in all/);
+    assert.match(read.text, /call `get_canvas` with its `canvasId`/);
+
+    canvas.close();
+  });
+
+  it("says what the map is for, in the tool description", async () => {
+    const get = (await ctx.tools()).tools.find((tool) => tool.name === "get_canvas");
+
+    assert.match(get?.description ?? "", /ALL LEVELS/);
+    assert.match(get?.description ?? "", /structural\s+awareness, not contents/);
+    assert.match(get?.description ?? "", /call this again with\s+its `canvasId`/);
+  });
+
+});
+
+describe("the map of a diagram nobody has drawn", () => {
+  // Its own bridge: the group above leaves a diagram behind, and "nothing has
+  // been drawn" has to mean nothing.
+  const ctx = withBridge();
+
+  it("still comes with a reading, because the map is part of one", async () => {
+    const empty = await ctx.call("get_canvas");
+
+    assert.deepEqual(empty.canvas().nodes, []);
+    assert.deepEqual(empty.levels(), [
+      { canvasId: "root", parent: null, nodes: 0, labels: [] },
+    ]);
   });
 });
 
