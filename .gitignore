@@ -32,3 +32,6 @@ desktop.ini
 # Logs
 *.log
 npm-debug.log*
+
+# project features md files
+feature
