@@ -616,6 +616,145 @@ describe("the map of every level, on every reading", () => {
 
 });
 
+describe("the blind spot: what the user changed while Claude was not looking", () => {
+  const ctx = withBridge();
+
+  /** Root with `orders` opened up and a diagram drawn inside it. */
+  async function withChild() {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next(); // hello
+    const onOpen = await waitFor(async () => canvas.level);
+    if (onOpen.canvasId !== "root") {
+      canvas.enter("root");
+      await canvas.waitForLevel("root");
+    }
+    canvas.setCanvas(DIAGRAM);
+
+    const opened = await ctx.call("render_canvas", {
+      nodes: [{ id: "lines", label: "Order lines" }],
+      edges: [],
+      parent: { canvasId: "root", nodeId: "orders" },
+    });
+    const childId = /canvasId "([^"]+)"/.exec(opened.text)?.[1] ?? "";
+    assert.notEqual(childId, "");
+
+    return { canvas, childId };
+  }
+
+  it("shows the child as the user left it, not as Claude drew it", async () => {
+    const { canvas, childId } = await withChild();
+
+    // The user steps in, adds a box of their own, and comes back out. Claude is
+    // told none of this: no Send, no message, nothing.
+    canvas.enter(childId);
+    await canvas.waitForLevel(childId);
+    canvas.setCanvas({
+      nodes: [
+        { id: "lines", label: "Order lines" },
+        { id: "returns", label: "Returns — needs designing" },
+      ],
+      edges: [],
+    });
+    canvas.enter("root");
+    await canvas.waitForLevel("root");
+
+    // Claude comes back to the ROOT and reads it, as it would to answer any
+    // ordinary question about the diagram.
+    const read = await ctx.call("get_canvas");
+    assert.equal(read.level()?.canvasId, "root", "reading the top level, as before");
+
+    const child = read.levels().find((level) => level.canvasId === childId);
+    assert.ok(child, "the child is on the map");
+    assert.equal(child.nodes, 2, "and the map has the box the user added");
+    assert.deepEqual(child.labels, ["Order lines", "Returns — needs designing"]);
+
+    canvas.close();
+  });
+
+  it("lets Claude pull that level in full, once the map says it is worth reading", async () => {
+    const { canvas, childId } = await withChild();
+
+    canvas.enter(childId);
+    await canvas.waitForLevel(childId);
+    canvas.setCanvas({
+      nodes: [
+        { id: "lines", label: "Order lines" },
+        { id: "returns", label: "Returns" },
+      ],
+      edges: [{ id: "l-r", from: "lines", to: "returns", label: "iade", directed: true }],
+    });
+    canvas.enter("root");
+    await canvas.waitForLevel("root");
+
+    // What the map showed by name, the follow-up read gives in full.
+    const inside = await ctx.call("get_canvas", { canvasId: childId });
+
+    assert.deepEqual(
+      inside.canvas().nodes.map((node) => node.id),
+      ["lines", "returns"],
+    );
+    assert.equal(inside.canvas().edges[0]?.label, "iade", "edges only come with the real read");
+    assert.match(inside.text, /inside of "Orders"/);
+
+    canvas.close();
+  });
+
+  it("keeps the map current when the user deletes something down there", async () => {
+    const { canvas, childId } = await withChild();
+
+    canvas.enter(childId);
+    await canvas.waitForLevel(childId);
+    canvas.setCanvas({ nodes: [], edges: [] });
+    canvas.enter("root");
+    await canvas.waitForLevel("root");
+
+    const child = (await ctx.call("get_canvas")).levels().find((l) => l.canvasId === childId);
+
+    assert.ok(child, "an emptied level is still a level");
+    assert.equal(child.nodes, 0);
+    assert.deepEqual(child.labels, []);
+
+    canvas.close();
+  });
+
+  it("does not need the user to press Send for any of this", async () => {
+    const { canvas, childId } = await withChild();
+
+    canvas.enter(childId);
+    await canvas.waitForLevel(childId);
+    canvas.setCanvas({ nodes: [{ id: "quiet", label: "Nobody sent this" }], edges: [] });
+    canvas.enter("root");
+    await canvas.waitForLevel("root");
+
+    // Stepping away is what recorded it — the bridge reads the level being left.
+    const child = (await ctx.call("get_canvas")).levels().find((l) => l.canvasId === childId);
+    assert.deepEqual(child?.labels, ["Nobody sent this"]);
+
+    canvas.close();
+  });
+
+  it("still shows the child while the user is standing inside it", async () => {
+    const { canvas, childId } = await withChild();
+
+    canvas.enter(childId);
+    await canvas.waitForLevel(childId);
+
+    // Reading from inside: the map covers the level above as well as this one.
+    const read = await ctx.call("get_canvas");
+
+    assert.equal(read.level()?.canvasId, childId);
+    assert.deepEqual(
+      read.levels().map((level) => level.canvasId),
+      ["root", childId],
+      "the map is of the diagram, not of where you happen to be",
+    );
+
+    canvas.enter("root");
+    await canvas.waitForLevel("root");
+    canvas.close();
+  });
+});
+
 describe("the map of a diagram nobody has drawn", () => {
   // Its own bridge: the group above leaves a diagram behind, and "nothing has
   // been drawn" has to mean nothing.
