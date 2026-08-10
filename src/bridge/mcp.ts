@@ -53,6 +53,9 @@ export function createMcpServer(hub: CanvasHub, canvasUrl: string): McpServer {
         "its `canvasId`. Use it before you answer anything about the diagram as a whole, and",
         "whenever a level you have not read might be the one the user means. A level you have",
         "never read may have been edited without you: `levels` is how you find out it is there.",
+        "The map is abridged on purpose, and says so: `nodes` is always the true count, while",
+        "`more` is how many names were left out and a label ending in … was cut short. A name",
+        "you cannot see there is not a box that is missing — read the level to see it.",
       ].join(" "),
       inputSchema: {
         canvasId: z
@@ -418,6 +421,9 @@ function payload(
   };
 }
 
+/** Stands in for the level list until it is written out a line at a time. */
+const LEVELS_SLOT = "__levels__";
+
 function stringify(
   canvas: CanvasSchema,
   revision: number | undefined,
@@ -429,16 +435,26 @@ function stringify(
   //
   // `levels` comes before `canvas` so the shape of the whole diagram is read
   // before its contents: knowing a level exists changes what you do with this one.
-  return JSON.stringify(
+  const json = JSON.stringify(
     {
       baseVersion: revision ?? null,
       ...(level ? { level } : {}),
-      ...(index ? { levels: index.levels, ...(index.omitted ? { omitted: index.omitted } : {}) } : {}),
+      ...(index ? { levels: LEVELS_SLOT, ...(index.omitted ? { omitted: index.omitted } : {}) } : {}),
       canvas,
     },
     null,
     2,
   );
+  if (!index) return json;
+
+  // One level per line rather than indented like the rest. The map is scanned,
+  // not read, and spreading it over six lines each costs 70% more for nothing.
+  const levels =
+    index.levels.length === 0
+      ? "[]"
+      : `[\n${index.levels.map((entry) => `    ${JSON.stringify(entry)}`).join(",\n")}\n  ]`;
+
+  return json.replace(`"${LEVELS_SLOT}"`, levels);
 }
 
 function text(value: string) {

@@ -35,3 +35,5 @@ npm-debug.log*
 
 # project features md files
 feature
+# Scratch scripts used to drive the bridge while verifying a change.
+tmp-*.mts

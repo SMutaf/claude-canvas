@@ -26,6 +26,27 @@ export const MAX_LABELS = 12;
 /** How many levels the index lists before it starts summarising. */
 export const MAX_LEVELS = 40;
 
+/**
+ * How long a label may be before it is cut short.
+ *
+ * A label here is for recognising a box, not for reading it. Column definitions
+ * like "COLUMN_NAME_3 — varchar(50), NOT NULL" are recognisable long before the
+ * end, and a level of eleven of them was most of what the index cost.
+ */
+export const MAX_LABEL_LENGTH = 36;
+
+/**
+ * The whole index's budget for labels, in characters.
+ *
+ * Structure is never rationed — which levels exist and how they hang together is
+ * the point, and it is cheap. Labels are the part that grows without bound, so
+ * they are spent in index order (root and its children first) until the budget
+ * runs out; after that a level reports how many boxes it has and no names.
+ *
+ * This is a ceiling, not a target. Most diagrams never reach it.
+ */
+export const LABEL_BUDGET = 1200;
+
 export interface IndexedLevel {
   canvasId: string;
   /** Null for the root; every other level is inside a box on another one. */
@@ -58,15 +79,29 @@ export function indexCanvases(records: readonly CanvasRecord[]): CanvasIndex {
   const listed = ordered.slice(0, MAX_LEVELS);
   const omitted = ordered.length - listed.length;
 
+  let budget = LABEL_BUDGET;
+  const levels = listed.map((record) => {
+    const level = describe(record, budget);
+    budget -= level.labels.reduce((spent, label) => spent + label.length + 3, 0);
+    return level;
+  });
+
   return {
-    levels: listed.map(describe),
+    levels,
     ...(omitted > 0 ? { omitted } : {}),
   };
 }
 
-function describe(record: CanvasRecord): IndexedLevel {
-  const labels = record.schema.nodes.map((node) => node.label.trim() || "(untitled)");
-  const shown = labels.slice(0, MAX_LABELS);
+function describe(record: CanvasRecord, budget: number): IndexedLevel {
+  const labels = record.schema.nodes.map((node) => shorten(node.label.trim() || "(untitled)"));
+
+  const shown: string[] = [];
+  let spent = 0;
+  for (const label of labels.slice(0, MAX_LABELS)) {
+    spent += label.length + 3; // The quotes and comma this label costs as JSON.
+    if (spent > budget) break;
+    shown.push(label);
+  }
 
   return {
     canvasId: record.canvasId,
@@ -75,6 +110,10 @@ function describe(record: CanvasRecord): IndexedLevel {
     labels: shown,
     ...(labels.length > shown.length ? { more: labels.length - shown.length } : {}),
   };
+}
+
+function shorten(label: string): string {
+  return label.length <= MAX_LABEL_LENGTH ? label : `${label.slice(0, MAX_LABEL_LENGTH - 1)}…`;
 }
 
 /**

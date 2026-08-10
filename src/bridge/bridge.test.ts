@@ -612,6 +612,32 @@ describe("the map of every level, on every reading", () => {
     assert.match(get?.description ?? "", /ALL LEVELS/);
     assert.match(get?.description ?? "", /structural\s+awareness, not contents/);
     assert.match(get?.description ?? "", /call this again with\s+its `canvasId`/);
+    // The map is abridged, and a reader who does not know that will draw the
+    // wrong conclusion from a name that is not in it.
+    assert.match(get?.description ?? "", /abridged on purpose/);
+    assert.match(get?.description ?? "", /not a box that is missing/);
+  });
+
+  it("writes the map one level to a line, which is how it is read", async () => {
+    const canvas = await openCanvas(ctx.bridge);
+    await canvas.next();
+    await waitFor(async () => canvas.level);
+    canvas.setCanvas(DIAGRAM);
+
+    await ctx.call("render_canvas", {
+      nodes: [{ id: "lines", label: "Order lines" }],
+      edges: [],
+      parent: { canvasId: "root", nodeId: "orders" },
+    });
+
+    const read = await ctx.call("get_canvas", { canvasId: "root" });
+    const payload = read.text.slice(read.text.indexOf("{"));
+
+    // Both levels on one line each, rather than spread over six lines apiece.
+    assert.match(payload, /"levels": \[\n {4}\{"canvasId": ?"root"/);
+    assert.equal(read.levels().length, 2, "and it still parses as JSON");
+
+    canvas.close();
   });
 
 });

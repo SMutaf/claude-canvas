@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { canvasRevision, canvasSchema, type CanvasSchema } from "../shared/schema.js";
-import { indexCanvases, MAX_LABELS, MAX_LEVELS } from "./canvas-index.js";
+import { indexCanvases, MAX_LABELS, MAX_LABEL_LENGTH, MAX_LEVELS } from "./canvas-index.js";
 import { ROOT_CANVAS_ID, type CanvasParent, type CanvasRecord } from "./canvas-store.js";
 
 function diagram(...labels: string[]): CanvasSchema {
@@ -161,6 +161,80 @@ describe("keeping the index small", () => {
     const index = indexCanvases(records);
     assert.equal(index.levels.length, MAX_LEVELS);
     assert.equal(index.omitted, 6, "nothing goes missing quietly");
+  });
+
+  it("cuts a label that is a definition rather than a name", () => {
+    const long = "COLUMN_NAME_3 — varchar(50), NOT NULL, FK → ORDERS";
+    const [level] = indexCanvases([record(ROOT_CANVAS_ID, null, diagram(long))]).levels;
+
+    const shown = level?.labels[0] ?? "";
+    assert.ok(shown.length <= MAX_LABEL_LENGTH, `still ${shown.length} characters`);
+    assert.ok(shown.endsWith("…"), "and it says it was cut");
+    assert.ok(long.startsWith(shown.slice(0, -1)), "the part it keeps is the front");
+  });
+
+  it("leaves a label that is already a name alone", () => {
+    const [level] = indexCanvases([record(ROOT_CANVAS_ID, null, diagram("gateway-service"))]).levels;
+
+    assert.deepEqual(level?.labels, ["gateway-service"]);
+  });
+
+  it("spends its label budget from the top, and counts the rest", () => {
+    // Thirty levels of long names: far more labels than the budget can carry.
+    const records = [
+      record(ROOT_CANVAS_ID, null, diagram("root")),
+      ...Array.from({ length: 30 }, (_, index) =>
+        record(
+          `cnv_${index}`,
+          { canvasId: ROOT_CANVAS_ID, nodeId: "n0" },
+          diagram(...Array.from({ length: 10 }, (_, box) => `A_FAIRLY_LONG_BOX_NAME_${box}`)),
+        ),
+      ),
+    ];
+
+    const { levels } = indexCanvases(records);
+    const named = levels.filter((level) => level.labels.length > 0);
+    const counted = levels.filter((level) => level.labels.length === 0);
+
+    assert.ok(named.length > 0, "the levels nearest the root keep their names");
+    assert.ok(counted.length > 0, "the ones past the budget do not");
+    assert.ok(
+      counted.every((level) => level.nodes === 10 && level.more === 10),
+      "a level with no names still says how many boxes it has, and that they are missing",
+    );
+    assert.deepEqual(
+      levels.map((level) => level.canvasId),
+      [...new Set(levels.map((level) => level.canvasId))],
+      "every level is still listed; only the names are rationed",
+    );
+  });
+
+  it("keeps a small diagram whole, budget or no budget", () => {
+    const records = [
+      record(ROOT_CANVAS_ID, null, diagram("API", "Worker", "Veritabanı")),
+      record("cnv_w", { canvasId: ROOT_CANVAS_ID, nodeId: "n1" }, diagram("Job queue", "Runner")),
+    ];
+
+    const { levels } = indexCanvases(records);
+    assert.deepEqual(levels[0]?.labels, ["API", "Worker", "Veritabanı"]);
+    assert.deepEqual(levels[1]?.labels, ["Job queue", "Runner"]);
+    assert.ok(levels.every((level) => level.more === undefined), "nothing was trimmed");
+  });
+
+  it("stays within a size a reading can afford, however big the diagram", () => {
+    const monstrous = [
+      record(ROOT_CANVAS_ID, null, diagram(...Array.from({ length: 60 }, (_, i) => `service-${i}`))),
+      ...Array.from({ length: 80 }, (_, level) =>
+        record(
+          `cnv_${level}`,
+          { canvasId: ROOT_CANVAS_ID, nodeId: `n${level % 60}` },
+          diagram(...Array.from({ length: 20 }, (_, i) => `BOX_WITH_A_FAIRLY_LONG_NAME_${i}`)),
+        ),
+      ),
+    ];
+
+    const size = JSON.stringify(indexCanvases(monstrous)).length;
+    assert.ok(size < 6000, `${size} characters is too much to send on every read`);
   });
 
   it("stays small enough to send on every reading", () => {
